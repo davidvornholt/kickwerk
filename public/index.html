@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Kickwerk</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><path d='M0 0h8v8H0z'/><path fill='%23e0523a' d='M2 2h4v4H2z'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <canvas id="stage"></canvas>
+  <div class="head">
+    <button id="play" class="big">Start</button>
+    <div class="now"><strong id="now-track">Nebel</strong><span id="now-section">Bereit</span></div>
+    <div class="now"><strong id="bpm">138</strong><span>Schläge pro Minute</span></div>
+    <div class="now"><strong id="key">f-Moll</strong><span>Tonart zum Mitspielen</span></div>
+    <div class="now right"><strong id="clock">–</strong><span id="clock-label">bis Mitternacht</span></div>
+  </div>
+  <div class="bar"><i id="progress"></i></div>
+</header>
+<main>
+  <section><h2>Track</h2><div id="tracks" class="grid"></div></section>
+  <section><h2>Ablauf</h2><div id="sections" class="grid"></div></section>
+  <section><h2>Spuren an und aus</h2><div id="mutes" class="grid"></div></section>
+  <section><h2>Effekte</h2><div id="hits" class="grid"></div></section>
+  <section class="cols">
+    <div>
+      <h2>Klang</h2>
+      <label>Filter <input id="filter" type="range" min="-1" max="1" step="0.01" value="0"></label>
+      <label>Hall und Echo <input id="space" type="range" min="0" max="1" step="0.01" value="0"></label>
+      <label>Lautstärke <input id="volume" type="range" min="0" max="1" step="0.01" value="0.9"></label>
+    </div>
+    <div>
+      <h2>Mitspielen</h2>
+      <label>Klang <select id="lead"></select></label>
+      <label>Lautstärke <input id="live" type="range" min="0" max="1" step="0.01" value="0.75"></label>
+      <label class="check"><input id="snap" type="checkbox"> Nur passende Töne</label>
+    </div>
+    <div>
+      <h2>Yamaha</h2>
+      <p id="midi">Noch nicht verbunden</p>
+      <label class="check"><input id="local" type="checkbox"> Eigener Klang des Yamaha aus</label>
+      <label class="check"><input id="control" type="checkbox" checked> Unterste Oktave steuert die App</label>
+      <label class="check"><input id="clockout" type="checkbox"> Groove Creator im Takt mitlaufen lassen</label>
+      <label id="offset-row">Versatz <input id="offset" type="range" min="-60" max="100" step="1" value="20"><output id="offset-out">20 ms</output></label>
+    </div>
+    <div>
+      <h2>Mitternacht</h2>
+      <label class="check"><input id="arm" type="checkbox"> Countdown um 0:00 Uhr</label>
+      <button id="rehearse">Probelauf (50 Sekunden)</button>
+      <button id="full">Bühnenansicht <kbd>B</kbd></button>
+    </div>
+  </section>
+  <section><div id="keys"></div></section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

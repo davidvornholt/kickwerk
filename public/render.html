@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><title>render</title><script type="module">
+import { createEngine } from './engine.js';
+const q = new URLSearchParams(location.search);
+const post = (n, b) => fetch('/render/' + n, { method: 'POST', body: b });
+const log = [];
+try {
+  const id = q.get('id'), dur = Number(q.get('dur') ?? 60), sr = 48000;
+  const ctx = new OfflineAudioContext(2, sr * dur, sr);
+  const e = createEngine(ctx, { onStep: (t, s) => { if (s.s === 0) log.push([+t.toFixed(4), s.track, s.section, s.bar, +s.bpm.toFixed(2)]); }, onHit: (t, k, v) => { if (k !== 'kick') log.push([+t.toFixed(4), k, v]); } });
+  for (let i = 1; i <= 10; i++) { const r = await fetch(`voice/${i}.wav`); if (r.ok) e.words[i] = await ctx.decodeAudioData(await r.arrayBuffer()); }
+  const y = await fetch('voice/year.wav'); if (y.ok) e.words.year = await ctx.decodeAudioData(await y.arrayBuffer());
+  e.st.track = Number(q.get('track') ?? 0);
+  if (q.get('section')) { e.st.section = q.get('section'); }
+  if (q.get('midnight')) e.armMidnight(Number(q.get('midnight')));
+  const solo = q.get('solo'); if (solo) for (const l of Object.keys(e.mutes)) if (l !== solo) e.mute(l);
+  e.start(0.05); e.tick(1);
+  // Schedule bit by bit, as the live app does, so finished notes leave the graph.
+  for (let t = 0.5; t < dur; t += 0.5) ctx.suspend(t).then(() => { e.tick(t + 1); ctx.resume(); });
+  const t0 = performance.now();
+  const b = await ctx.startRendering();
+  const ms = performance.now() - t0;
+  const n = b.length, o = new Float32Array(n * 2), L = b.getChannelData(0), R = b.getChannelData(1);
+  for (let i = 0; i < n; i++) { o[2 * i] = L[i]; o[2 * i + 1] = R[i]; }
+  await post(id + '-pcm', o.buffer);
+  await post(id + '-log', JSON.stringify({ ms, dur, log }));
+} catch (err) { await post(q.get('id') + '-err', String(err.stack)); }
+</script>
