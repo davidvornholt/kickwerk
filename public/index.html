@@ -10,19 +10,30 @@
 <body>
 <header>
   <div class="read">
-    <div class="title"><strong id="now-track"></strong><span id="now-artist"></span></div>
-    <div class="num"><strong id="now-section"></strong><span id="now-bar"></span></div>
-    <div class="num"><strong id="bpm"></strong><span>BPM</span></div>
-    <div class="num"><strong id="key"></strong></div>
-    <div class="num end"><strong id="clock"></strong><span id="clock-label"></span></div>
+    <div class="title"><small>Track</small><strong id="now-track"></strong><em id="now-artist"></em></div>
+    <div><small>Teil</small><strong id="now-section"></strong><em id="now-bar"></em></div>
+    <div class="pos"><small>Takt, Schlag</small><strong id="pos"></strong><span id="beats"><i></i><i></i><i></i><i></i></span></div>
+    <div class="tempo"><small>Tempo</small><strong id="bpm"></strong><em>BPM</em></div>
+    <div class="key"><small>Tonart</small><strong id="key"></strong></div>
+    <div class="peak"><small>Pegel</small><strong id="peak"></strong><em>dB</em></div>
+    <div class="clock"><small id="clock-label"></small><strong id="clock"></strong></div>
   </div>
-  <canvas id="wave"></canvas>
-  <canvas id="overview"></canvas>
+  <div class="scope"><div id="lanes"></div><canvas id="wave"></canvas><canvas id="spectrum"></canvas></div>
+  <div class="map">
+    <div class="side"><span>Übersicht</span><span>Teile</span></div>
+    <div><canvas id="overview" title="Springt sofort an diese Stelle."></canvas><div id="parts"></div></div>
+    <div class="next"><small id="next-label"></small><div><strong id="next-name"></strong> <span id="next-artist"></span></div><span id="next-when"></span></div>
+  </div>
+  <div class="plan">
+    <div class="side"><span>Übergang</span></div>
+    <div id="steps"></div>
+    <button id="cancel" title="Nimmt den gewählten Track oder Teil zurück, auch im Übergang, solange der alte Track noch spielt." disabled><span id="cancel-text">Abbrechen</span><kbd>Esc</kbd></button>
+  </div>
   <canvas id="stage" hidden></canvas>
 </header>
 <main>
   <section class="library">
-    <table><tbody id="list"></tbody></table>
+    <table><thead><tr><th>Nr.</th><th>Track</th><th>Von</th><th>Tempo</th><th title="So weit verschiebt sich das Tempo, wenn du jetzt dorthin wechselst.">Sprung</th><th>Tonart</th><th>Dauer</th></tr></thead><tbody id="list"></tbody></table>
   </section>
   <section class="mixer" id="mixer"></section>
   <section class="right">
@@ -30,16 +41,22 @@
       <button id="play">Start</button>
       <button id="back" title="Pfeiltaste links">−4 Takte</button>
       <button id="fwd" title="Pfeiltaste rechts">+4 Takte</button>
-      <button id="auto" title="Spielt von allein weiter: durch die Teile und in den nächsten Track. Ausgeschaltet wiederholen sich acht Takte."><kbd>A</kbd>Autopilot</button>
-      <button id="cancel" title="Nimmt den gewählten Track oder Teil zurück, auch im Übergang, solange der alte Track noch spielt." disabled><kbd>Esc</kbd>Abbrechen</button>
+      <button id="auto" title="Spielt von allein weiter: durch die Teile und in den nächsten Track. Ausgeschaltet wiederholt sich die Stelle.">Autopilot<kbd>A</kbd></button>
+      <button id="skip" title="Wechselt zum nächsten Track der Liste.">Nächster<kbd>U</kbd></button>
     </div>
-    <div class="pads" id="pads"></div>
+    <div class="caption"><span>Gedrückt halten</span><span>wirkt sofort</span></div>
+    <div class="pads" id="hold"></div>
+    <div class="caption"><span>Antippen</span><span>rastet im Takt ein</span></div>
+    <div class="pads" id="tap"></div>
   </section>
 </main>
 <footer>
   <div id="keys"></div>
   <div class="foot">
     <span id="midi">Yamaha wird gesucht</span>
+    <span id="touched">Noch keine Taste gespielt</span>
+    <span id="audio">Ton aus</span>
+    <span id="dropouts"></span>
     <button id="full">Vollbild <kbd>B</kbd></button>
     <button id="open">Einstellungen</button>
   </div>

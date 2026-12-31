@@ -15,6 +15,8 @@ const SYNTHS = {
   swell: { osc: [['sawtooth', -10, 0.32], ['sawtooth', 8, 0.36], ['sawtooth', 3, 0.27], ['triangle', -1200, 0.22]], wide: 0.78, q: 1.2, base: 1650, peak: 4400, fd: 0.38, a: 0.042, d: 0.47, s: 0.63, r: 0.27, gain: 0.31, rev: 0.46, dly: 0.17 },
   haze: { osc: [['sawtooth', -10, 0.31], ['sawtooth', 12, 0.34], ['triangle', 0, 0.33], ['sawtooth', 1205, 0.13]], wide: 0.73, q: 0.5, base: 890, peak: 2100, fd: 0.27, a: 0.028, d: 0.36, s: 0.48, r: 0.32, gain: 0.235, rev: 0.44, dly: 0.22 },
   tine: { osc: [['sine', 0, 0.9], ['sine', 1203, 0.28], ['triangle', -7, 0.18]], fm: 2, q: 1, base: 850, peak: 3800, fd: 0.11, a: 0.006, d: 0.37, s: 0.24, r: 0.34, gain: 0.3, rev: 0.36, dly: 0.53 },
+  // A hollow wooden bar, struck and gone.
+  wood: { osc: [['sine', 0, 0.95], ['triangle', 1200, 0.16], ['triangle', -1200, 0.2]], fm: 2.76, q: 0.8, base: 700, peak: 3300, fd: 0.07, a: 0.002, d: 0.14, s: 0.08, r: 0.12, gain: 0.42, rev: 0.3, dly: 0.34 },
   reese: { osc: [['sawtooth', 1215, 0.4], ['sawtooth', 1182, 0.4], ['sine', 0, 0.85]], q: 4, base: 255, peak: 1300, fd: 0.26, a: 0.009, d: 0.38, s: 0.64, r: 0.065, gain: 0.46, drive: 2.3 },
   pulse: { osc: [['sine', 0, 0.85], ['square', -2, 0.2], ['sawtooth', 1206, 0.35]], q: 3.5, base: 150, peak: 740, fd: 0.06, a: 0.003, d: 0.17, s: 0.58, r: 0.037, gain: 0.54, drive: 1.9 },
   pluck: { osc: [['sawtooth', 0, 0.5], ['square', 6, 0.35], ['sine', -1200, 0.3]], q: 5, base: 260, peak: 3400, fd: 0.13, a: 0.002, d: 0.22, s: 0.12, r: 0.12, gain: 0.3, rev: 0.25, dly: 0.45 },
@@ -139,6 +141,14 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     return [id, m];
   }));
   for (const { id } of LAYERS) layers[id].connect(meters[CHANNEL[id]]);
+  // Finer levels of the synths, for the waveform display
+  const lanes = Object.fromEntries(['kick', 'snare', 'hats', 'bass', 'melody'].map((id) => {
+    const m = ctx.createAnalyser();
+    m.fftSize = 1024;
+    return [id, m];
+  }));
+  const LANE = { kick: 'kick', perc: 'snare', brk: 'snare', hats: 'hats' };
+  for (const { id } of LAYERS) layers[id].connect(lanes[LANE[id] ?? CHANNEL[id]]);
   live.connect(meters.live);
   const deckOut = gain(1, autoHP); // recordings are already mastered, so they skip `pre`
   deckOut.connect(throwSend);
@@ -375,7 +385,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   const st = {
     playing: false, track: 0, section: 'intro', step: 0, bpm: 138, target: 138, next: 0, auto: true, journey: 0,
     bars: 0, queueSection: null, queueTrack: null, midnight: null, phase: null, pass: 0,
-    deck: null, queueDeck: null, resume: 0, seek: null, mix: null, now: false, back: false, // a recording that plays instead of the synths
+    deck: null, queueDeck: null, queuePart: null, resume: 0, seek: null, mix: null, now: false, back: false, // a recording that plays instead of the synths
   };
   const user = { filter: 0, space: 0 };
   let rand = dsp.rng(2027);
@@ -431,6 +441,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
 
   const setTrack = (i, t) => {
     st.track = i;
+    st.queuePart = null;
     st.target = TRACKS[i].bpm;
     rand = dsp.rng(2027 + i * 31 + st.pass * 997);
     setSpace(t);
@@ -747,6 +758,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     set.play(i, bar, t);
     st.deck = { i, bar, loop: bar };
     st.section = 'deck';
+    st.queuePart = null;
     st.resume = i;
     if (st.queueDeck === i) st.queueDeck = null;
     st.step = 0;
@@ -782,7 +794,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
       else if (bar >= count) bar = jump(Math.max(0, count - MIX));
     } else if (st.queueSection && (st.now || deck.led || phrase(bar))) {
       const to = st.queueSection;
-      const b = set.find(deck.i, to, deck.bar);
+      const b = st.queuePart ?? set.find(deck.i, to, deck.bar);
       st.queueSection = null;
       st.now = false;
       deck.led = false;
@@ -914,7 +926,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     }
     if (st.queueSection && (st.now || bar % 4 === 0)) {
       st.now = false;
-      st.journey = JOURNEY.indexOf(st.queueSection);
+      st.journey = st.queuePart ?? JOURNEY.indexOf(st.queueSection);
       enter(st.queueSection, t);
       st.queueSection = null;
       return;
@@ -1026,7 +1038,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   };
 
   return {
-    st, user, mutes, analyser, meters, live, tick,
+    st, user, mutes, analyser, meters, lanes, live, tick, MIX, SWAP,
     start(t) {
       setTrack(st.track, t);
       st.bpm = st.target;
@@ -1076,9 +1088,11 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
       st.queueDeck = i;
       await set.load(i);
     },
-    section(name) {
-      if (st.queueSection === name) st.now = true;
+    // `part` picks one of several: its first bar in a recording, its place in JOURNEY otherwise.
+    section(name, part = null) {
+      if (st.queueSection === name && st.queuePart === part) st.now = true;
       st.queueSection = name;
+      st.queuePart = part;
     },
     // Drops what was asked for. A transition can be taken back while the old track still plays.
     cancel() {

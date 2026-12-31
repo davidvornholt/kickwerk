@@ -8,16 +8,17 @@ PLAN.json: {"tracks": [{"file", "name", "artist", "color", "key", "root", "scale
 "use": [[from, to, "whole" | "novocals"], ...], "parts": [["intro", seconds], ...],
 "shift", "quiet": [[stem, from, to, dB], ...]}]}. "quiet" turns a stem down for a moment. "shift" (seconds) corrects where the kicks sit behind the bar lines.
 The stretches in "use" are joined into one track; "novocals" leaves the voice stem out. Times snap to the
-nearest bar line. Part names are those of SECTIONS in tracks.js. Needs numpy, soundfile and ffmpeg.
+nearest bar line. Part names are those of SECTIONS in tracks.js. Needs numpy, scipy, soundfile and ffmpeg.
 
 "entry" (seconds, optional) is where the track comes in after a transition.
 
-Writes three stems per track, <file>-lead with the drums for transitions, and <file>.peaks: 150 frames a second of three bytes, the levels of
-drums, bass and melody for the waveform display.
+Writes three stems per track, <file>-lead with the drums for transitions, and <file>.peaks: 150 frames a second of five bytes, the levels of
+kick, snare, hi-hats, bass and melody for the waveform display.
 """
 import json, pathlib, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np, soundfile as sf
+from scipy.signal import butter, sosfilt
 
 plan, stems, bars_file, out = sys.argv[1:]
 bars = np.load(bars_file)
@@ -69,10 +70,13 @@ def cut(t):
     for stem, y in mix.items():
         encode(stem, y)
     levels = []
-    for y in mix.values():
+    band = lambda kind, f: sosfilt(butter(4, f, kind, fs=sr, output="sos"), mix["drums"].mean(1))
+    for y in (band("low", 130), band("band", [180, 4000]), band("high", 6000), mix["bass"].mean(1), mix["melody"].mean(1)):
         edges = (np.arange(int(len(y) / sr * PEAKS)) * sr / PEAKS).astype(int)
-        levels.append(np.maximum.reduceat(np.abs(y).max(1), edges))
-    top = np.percentile(levels, 99.5)
+        levels.append(np.maximum.reduceat(np.abs(y), edges))
+    # Each lane fills its own height, but one that is nearly silent stays small.
+    top = np.percentile(levels, 99.5, axis=1)
+    top = np.maximum(top, top.max() * 0.12)
     (out / f"{t['file']}.peaks").write_bytes((np.minimum(np.stack(levels, 1) / top, 1) * 255).astype("uint8").tobytes())
     parts = {}
     for name, s in t["parts"]:

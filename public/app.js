@@ -1,4 +1,4 @@
-import { drawOverview, drawWave, partsOf, remember } from './display.js';
+import { drawOverview, drawSpectrum, drawWave, LANE_NAMES, LANE_SIZE, LANES, partsOf, remember, RULER } from './display.js';
 import { createEngine, LEADS } from './engine.js';
 import { drawStage } from './stage.js';
 import { SECTIONS, TRACKS } from './tracks.js';
@@ -133,26 +133,39 @@ const arm = (time) => {
 };
 
 // Controls
+// A level fader's gain is the square of its position, so every centimetre sounds alike.
+const signed = (x, digits = 1) => `${x < 0 ? '−' : ''}${Math.abs(x).toFixed(digits).replace('.', ',')}`;
+const decibels = (x) => (x > 0.005 ? `${signed(40 * Math.log10(x))} dB` : 'aus');
+const percent = (x) => `${Math.round(x * 100)} %`;
+const hertz = (f) => (f < 1000 ? `${Math.round(f / 10) * 10}` : `${signed(f / 1000)}k`);
+const DB = [0, -3, -6, -12, -24].map((d) => [10 ** (d / 40), signed(d, 0)]).concat([[0, '∞']]);
+const PERCENT = [1, 0.75, 0.5, 0.25, 0].map((x) => [x, String(x * 100)]);
 const FADERS = [
-  { id: 'drums', name: 'Schlagzeug', value: 1, key: 'Q', apply: (x) => engine.level('drums', x) },
-  { id: 'bass', name: 'Bass', value: 1, key: 'W', apply: (x) => engine.level('bass', x) },
-  { id: 'melody', name: 'Melodie', value: 1, key: 'E', apply: (x) => engine.level('melody', x) },
+  { id: 'drums', name: 'Schlagzeug', value: 1, key: 'Q', apply: (x) => engine.level('drums', x * x) },
+  { id: 'bass', name: 'Bass', value: 1, key: 'W', apply: (x) => engine.level('bass', x * x) },
+  { id: 'melody', name: 'Melodie', value: 1, key: 'E', apply: (x) => engine.level('melody', x * x) },
   { id: 'live', name: 'Tasten', value: 0.4, apply: (x) => engine.liveVolume(x) },
-  { id: 'filter', name: 'Filter', value: 0, min: -1, first: true, apply: (x) => engine.filter(Math.abs(x) < 0.05 ? 0 : x) },
-  { id: 'space', name: 'Echo', value: 0, apply: (x) => engine.space(x) },
-  { id: 'hardness', name: 'Härte', value: 0.6, apply: (x) => engine.hardness(x) },
-  { id: 'volume', name: 'Gesamt', value: 0.9, apply: (x) => engine.volume(x) },
+  { id: 'filter', name: 'Filter', value: 0, min: -1, first: true, ticks: [[1, '4,5k'], [0.5, '300'], [0, 'offen'], [-0.5, '1,8k'], [-1, '160']], apply: (x) => engine.filter(Math.abs(x) < 0.05 ? 0 : x),
+    text: (x) => (Math.abs(x) < 0.05 ? 'offen' : x > 0 ? `über ${hertz(20 * 225 ** x)}` : `unter ${hertz(20000 * 0.008 ** -x)}`) },
+  { id: 'space', name: 'Echo', value: 0, ticks: PERCENT, text: percent, apply: (x) => engine.space(x) },
+  { id: 'hardness', name: 'Härte', value: 0.6, ticks: PERCENT, text: percent, apply: (x) => engine.hardness(x) },
+  { id: 'volume', name: 'Gesamt', value: 0.9, first: true, apply: (x) => engine.volume(x) },
 ];
 const fader = Object.fromEntries(FADERS.map((f) => [f.id, f]));
-const setFader = (id, x) => { fader[id].el.value = x; fader[id].apply(x); };
+const turned = (f) => { f.out.value = (f.text ?? decibels)(Number(f.el.value)); };
+const setFader = (id, x) => { fader[id].el.value = x; fader[id].apply(x); turned(fader[id]); };
 for (const f of FADERS) {
   const ch = document.createElement('div');
   ch.className = f.first ? 'ch first' : 'ch';
-  ch.innerHTML = `<span>${f.name}</span><div class="slot">${f.min || f.id === 'space' || f.id === 'hardness' ? '' : '<canvas width="1" height="60"></canvas>'}<input type="range" aria-label="${f.name}" min="${f.min ?? 0}" max="1" step="0.01" value="${f.value}"></div>`;
+  const low = f.min ?? 0;
+  const ticks = (f.ticks ?? DB).map(([x, text]) => `<i style="top:${(100 * (1 - x)) / (1 - low)}%"><b>${text}</b></i>`).join('');
+  ch.innerHTML = `<span>${f.name}</span><div class="slot"><div class="ticks">${ticks}</div><input type="range" aria-label="${f.name}" min="${low}" max="1" step="0.01" value="${f.value}">${f.ticks ? '' : '<canvas width="7" height="1"></canvas>'}</div><output></output>`;
   f.el = ch.querySelector('input');
+  f.out = ch.querySelector('output');
+  turned(f);
   f.meter = ch.querySelector('canvas');
-  f.el.addEventListener('input', () => engine && f.apply(Number(f.el.value)));
-  f.el.addEventListener('dblclick', () => { f.el.value = f.value; if (engine) f.apply(f.value); });
+  f.el.addEventListener('input', () => { turned(f); if (engine) f.apply(Number(f.el.value)); });
+  f.el.addEventListener('dblclick', () => { f.el.value = f.value; turned(f); if (engine) f.apply(f.value); });
   // Arrow keys jump in the track, so a fader must not keep the focus.
   f.el.addEventListener('pointerup', () => f.el.blur());
   const b = document.createElement('button');
@@ -164,7 +177,7 @@ for (const f of FADERS) {
     b.textContent = f.min ? '0' : '';
     b.style.visibility = f.min ? '' : 'hidden';
     b.title = 'Filter aus';
-    b.addEventListener('pointerdown', () => { f.el.value = 0; if (engine) f.apply(0); });
+    b.addEventListener('pointerdown', () => { f.el.value = 0; turned(f); if (engine) f.apply(0); });
   }
   f.button = b;
   ch.append(b);
@@ -202,7 +215,7 @@ const buildList = () => {
   const entry = (set) => (t, i) => {
     const bpm = set ? 240 / ((t.bars.at(-1) - t.bars[0]) / (t.bars.length - 1)) : t.bpm;
     const time = set ? t.bars.at(-1) : (partsOf(t).total * 240) / t.bpm;
-    return { set, i, cells: [t.name, set ? t.artist : t.mood, Math.round(bpm), length(time)] };
+    return { set, i, bpm, cells: [t.name, set ? t.artist : t.mood, signed(bpm), '', t.key, length(time)] };
   };
   rows = [...recordings.map(entry(true)), ...TRACKS.map(entry(false))];
   $('list').replaceChildren(...rows.map((r, n) => {
@@ -222,7 +235,29 @@ const chooseNext = () => {
 };
 
 const chooseSection = (id) => {
-  if (engine.st.playing) engine.section(id);
+  if (engine.st.playing && partsOf(current()).parts.some((p) => p.id === id)) engine.section(id);
+};
+// The parts below the overview: they change over at the next phrase, or set the start while stopped.
+let partButtons = [];
+const buildParts = () => {
+  const recorded = view.deck !== null;
+  const { total, parts } = partsOf(current());
+  partButtons = parts.map((p, n) => {
+    const b = document.createElement('button');
+    b.style.left = `${(100 * p.from) / total}%`;
+    b.style.width = `${(100 * (p.to - p.from)) / total}%`;
+    const name = SECTIONS[p.id].name;
+    const wide = (p.to - p.from) / total;
+    b.innerHTML = `<b>${name}</b>${wide > 0.09 ? `<span>${p.to - p.from} Takte</span>` : ''}`;
+    b.title = `${name}, ${p.to - p.from} Takte. Wechselt zur nächsten Phrase, zweimal klicken wechselt zum nächsten Takt.`;
+    b.addEventListener('pointerdown', async () => {
+      await boot();
+      if (engine.st.playing) engine.section(p.id, recorded ? p.from : n);
+      else { view.at = p.from; pendingBar = p.from; }
+    });
+    return { b, p, n };
+  });
+  $('parts').replaceChildren(...partButtons.map((x) => x.b));
 };
 const jump = async (bars) => {
   await boot();
@@ -241,22 +276,34 @@ keymap.set('arrowright', () => jump(4));
 
 const hold = (id, x) => [() => engine[id](x), () => engine[id](Number(fader[id].el.value))];
 const DO = {
-  groove: ['Groove', () => chooseSection('groove')], break: ['Pause', () => chooseSection('break')],
-  build: ['Aufbau', () => chooseSection('build')], drop: ['Drop', () => chooseSection('drop')],
+  ...Object.fromEntries(['groove', 'break', 'build', 'drop'].map((id) => [id, [SECTIONS[id].name, () => chooseSection(id)]])),
   kick: ['Kick weg', () => engine.holdKick(true), () => engine.holdKick(false)],
   stutter: ['Stottern', () => engine.stutter(true), () => engine.stutter(false)],
   low: ['Dumpf', ...hold('filter', -0.55)], high: ['Dünn', ...hold('filter', 0.6)], echo: ['Echo', ...hold('space', 0.75)],
   crash: ['Crash', () => engine.hit('crash')], impact: ['Einschlag', () => engine.hit('impact')], clap: ['Clap', () => engine.hit('clap')],
-  siren: ['Sirene', () => engine.hit('siren')], bell: ['Glocke', () => engine.hit('bell')], firework: ['Feuerwerk', () => engine.hit('firework')],
+  roll: ['Wirbel', () => engine.hit('roll')], riser: ['Anlauf', () => engine.hit('riser')], stab: ['Akkord', () => engine.hit('stab')],
   next: ['Nächster', chooseNext], back: ['Zurück', () => jump(-4)], fwd: ['Vor', () => jump(4)], auto: ['Autopilot', toggleAuto], cancel: ['Abbrechen', () => engine.cancel()],
   drums: ['Schlagzeug', () => cutChannel('drums')], bass: ['Bass', () => cutChannel('bass')], melody: ['Melodie', () => cutChannel('melody')],
 };
-const PADS = { groove: 'X', break: 'C', build: 'V', drop: 'N', kick: 'S', stutter: 'D', low: 'R', high: 'T', echo: 'Z', next: 'U', crash: 'F', impact: 'G', clap: 'H', siren: 'J', bell: 'K', firework: 'L' };
-const pads = Object.fromEntries(Object.entries(PADS).map(([id, key]) => {
+for (const [id, key] of Object.entries({ groove: 'x', break: 'c', build: 'v', drop: 'n', next: 'u' })) keymap.set(key, DO[id][1]);
+const PADS = { hold: { kick: 'S', stutter: 'D', low: 'R', high: 'T', echo: 'Z' }, tap: { crash: 'F', impact: 'G', clap: 'H', roll: 'J', riser: 'K', stab: 'L' } };
+const padNotes = {}; // the Yamaha's key for each pad, filled in below
+const pads = Object.fromEntries(Object.entries(PADS).flatMap(([row, list]) => Object.entries(list).map(([id, key]) => {
   const [name, down, up] = DO[id];
   const b = document.createElement('button');
-  b.innerHTML = `<span>${name}</span><kbd>${key}</kbd>`;
-  const press = async () => { await boot(); b.classList.add('down'); down(); };
+  b.innerHTML = `<span>${name}</span><em></em><kbd>${key}</kbd>`;
+  const press = async () => {
+    await boot();
+    b.classList.add('down');
+    down();
+    if (id !== 'roll' && id !== 'riser') return;
+    // Both end on a bar line that is at least half a bar away.
+    const left = view.playing ? 1 - (position() % 1) : 1;
+    b.style.setProperty('--d', `${(left < 0.5 ? left + 1 : left) * view.long}s`);
+    b.classList.remove('run');
+    void b.offsetWidth;
+    b.classList.add('run');
+  };
   const release = () => { if (!b.classList.contains('down')) return; b.classList.remove('down'); up?.(); };
   b.addEventListener('pointerdown', (e) => { if (!e.button) press(); });
   for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, release);
@@ -264,9 +311,10 @@ const pads = Object.fromEntries(Object.entries(PADS).map(([id, key]) => {
   b.addEventListener('keyup', (e) => { if (e.key === 'Enter') release(); });
   keymap.set(key.toLowerCase(), press);
   keyup.set(key.toLowerCase(), release);
-  $('pads').append(b);
+  b.addEventListener('animationend', () => b.classList.remove('run'));
+  $(row).append(b);
   return [id, b];
-}));
+})));
 
 const toggle = async () => {
   await boot();
@@ -280,6 +328,7 @@ $('back').addEventListener('click', () => jump(-4));
 $('fwd').addEventListener('click', () => jump(4));
 $('auto').addEventListener('click', async () => { await boot(); toggleAuto(); });
 $('cancel').addEventListener('click', () => engine.cancel());
+$('skip').addEventListener('click', async () => { await boot(); chooseNext(); });
 
 // The overview jumps to where it is clicked.
 let hover = null;
@@ -329,10 +378,13 @@ addEventListener('blur', () => { if (engine) for (const fn of keyup.values()) fn
 const PLAY_FROM = 72;
 const CONTROL = {
   36: DO.break, 38: DO.build, 40: DO.drop, 41: DO.groove, 43: DO.next, 45: DO.kick, 47: DO.stutter,
-  37: DO.crash, 39: DO.impact, 42: DO.clap, 44: DO.siren, 46: DO.firework,
+  37: DO.crash, 39: DO.impact, 42: DO.clap, 44: DO.roll, 46: DO.riser,
   48: DO.back, 50: DO.fwd, 51: DO.cancel, 52: DO.auto, 53: DO.drums, 55: DO.bass, 57: DO.melody, 59: DO.echo,
-  49: DO.bell, 54: DO.low, 56: DO.high,
+  49: DO.stab, 54: DO.low, 56: DO.high,
 };
+const NOTES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'H'];
+const noteName = (m) => `${NOTES[m % 12]}${Math.floor(m / 12) - 1}`;
+for (const [m, act] of Object.entries(CONTROL)) for (const [id, b] of Object.entries(pads)) if (DO[id] === act) b.querySelector('em').textContent = noteName(Number(m));
 // The third octave starts the first tracks of the list.
 for (let m = 60; m < PLAY_FROM; m++) CONTROL[m] = [null, () => rows[m - 60] && choose(rows[m - 60])];
 const controls = (m) => $('control').checked && m < PLAY_FROM;
@@ -347,6 +399,7 @@ const snap = (m) => {
 const noteOn = async (m, vel) => {
   if (!engine) await boot();
   keyEls.get(m)?.classList.add('down');
+  put('touched', `Letzte Taste ${noteName(m)}, Anschlag ${Math.round(vel * 127)}`);
   if (controls(m)) return CONTROL[m]?.[1]();
   held.get(m)?.stop(ctx.currentTime);
   // Hard and gentle touches end up close together, so nothing jumps out.
@@ -460,14 +513,88 @@ const loudness = (analyser) => {
 const drawMeter = (f, x) => {
   f.shown = Math.max(x, (f.shown ?? 0) * 0.9);
   const c = f.meter.getContext('2d');
-  const h = f.meter.height;
-  c.clearRect(0, 0, 1, h);
-  const lit = Math.round(Math.min(1, f.shown) * h);
-  c.fillStyle = '#a19d90';
-  c.fillRect(0, 0, 1, h);
-  c.fillStyle = '#1c1b18';
-  c.fillRect(0, h - lit, 1, lit);
-  if (lit > h * 0.9) { c.fillStyle = '#e8501e'; c.fillRect(0, h - lit, 1, lit - h * 0.9); }
+  const h = f.meter.clientHeight;
+  if (f.meter.height !== h) f.meter.height = h;
+  c.clearRect(0, 0, 7, h);
+  // Drawn on the scale of the fader next to it
+  const rows = Math.floor((h - 18) / 9);
+  const lit = Math.round(Math.sqrt(Math.min(1, f.shown)) * rows);
+  for (let k = 0; k < rows; k++) {
+    c.fillStyle = k >= lit ? '#b7b3a6' : k > rows * 0.94 ? '#e8501e' : '#1c1b18';
+    c.fillRect(0, h - 9 - (k + 1) * 9 + 1, 7, 8);
+  }
+};
+
+let held10 = 0; // the peak level, falling slowly
+let told = 0; // when the numbers were last written
+const laneTexts = {};
+{
+  let top = 0;
+  for (const [n, id] of LANES.entries()) {
+    const el = document.createElement('div');
+    const middle = top + LANE_SIZE[n] / 2;
+    el.style.top = `calc(${RULER}px + (100% - ${RULER}px) * ${middle})`;
+    el.innerHTML = `<b>${LANE_NAMES[id]}</b><span></span>`;
+    laneTexts[id] = el.lastChild;
+    $('lanes').append(el);
+    top += LANE_SIZE[n];
+  }
+}
+const tellLanes = (wave, T, at, levels, shown) => {
+  LANES.forEach((id, n) => {
+    let x = levels[id] ?? 0;
+    if (wave) {
+      const bar = Math.min(T.bars.length - 2, Math.floor(at));
+      const from = Math.floor((T.bars[bar] + (at - bar) * (T.bars[bar + 1] - T.bars[bar])) * 150);
+      x = 0;
+      for (let i = Math.max(0, from - 30); i < from; i++) x = Math.max(x, wave[i * LANES.length + n] / 255);
+      x *= shown[id];
+    }
+    const text = view.playing && x > 0.003 ? `${signed(20 * Math.log10(x))} dB` : '−∞ dB';
+    if (laneTexts[id].textContent !== text) laneTexts[id].textContent = text;
+  });
+};
+const showParts = (st) => {
+  const bar = Math.floor(view.at);
+  // With one kind of part asked for, the next one of it is marked.
+  const asked = st?.queueSection ? partButtons.filter((x) => x.p.id === st.queueSection) : [];
+  const next = st?.queuePart !== null && st?.queuePart !== undefined
+    ? partButtons.find((x) => (view.deck === null ? x.n : x.p.from) === st.queuePart)
+    : (asked.find((x) => x.p.from > bar) ?? asked[0]);
+  for (const x of partButtons) {
+    set(x.b, 'on', bar >= x.p.from && bar < x.p.to);
+    set(x.b, 'ask', x === next && Boolean(st?.queueSection));
+  }
+};
+const steps = Array.from({ length: 8 }, () => $('steps').appendChild(document.createElement('div')));
+const showPlan = (st, T) => {
+  const mix = st?.mix;
+  const over = mix?.over ?? 8;
+  steps.forEach((el, k) => {
+    const text = k < 2 ? 'Neue Becken kommen' : k === 2 ? 'Kicks tauschen' : k >= over ? 'Tempo gleitet' : k === over - 2 ? 'Melodie geht' : k === over - 1 ? 'Bass geht' : 'Beide laufen';
+    if (el.textContent !== text) el.textContent = text;
+    set(el, 'now', mix?.n === k);
+    set(el, 'done', mix ? k < mix.n : false);
+  });
+  set($('steps'), 'on', Boolean(mix));
+  $('cancel').disabled = !engine?.pending;
+  put('cancel-text', mix ? 'Übergang abbrechen' : 'Abbrechen');
+  // What comes next, chosen or from the autopilot
+  const at = Math.floor(view.at) + 1;
+  const row = rows.find((r) => (r.set ? r.i === (st?.queueDeck ?? mix?.deck) : r.i === (st?.queueTrack ?? mix?.track)));
+  const say = (label, name, artist, when) => { put('next-label', label); put('next-name', name); put('next-artist', artist); put('next-when', when); };
+  if (row) {
+    const t = row.set ? recordings[row.i] : TRACKS[row.i];
+    const left = mix ? 8 - mix.n : null;
+    return say(mix ? 'Übergang zu' : 'Gewählt', t.name, row.set ? t.artist : '', `${left === null ? 'beginnt am nächsten Takt' : `in ${left} ${left === 1 ? 'Takt' : 'Takten'}`}, ${T.key} zu ${t.key}`);
+  }
+  if (st?.queueSection) return say('Gewählt', SECTIONS[st.queueSection].name, '', st.now ? 'am nächsten Takt' : 'an der nächsten Phrase');
+  if (!view.playing) return say('Als Nächstes', '', '', '');
+  if (!st.auto) return say('Autopilot aus', 'Schleife', '', 'Die Stelle wiederholt sich');
+  const { total, parts } = partsOf(T);
+  const part = parts.find((p) => p.from >= at);
+  if (part) return say('Autopilot', SECTIONS[part.id].name, '', `ab Takt ${part.from + 1}, noch ${part.from + 1 - at}`);
+  return say('Autopilot', 'Nächster Track', '', `Takt ${at} von ${total}`);
 };
 
 const frame = () => {
@@ -495,6 +622,7 @@ const frame = () => {
   if (shownTrack !== T) {
     shownTrack = T;
     labelKeys();
+    buildParts();
     const row = rows[chosen()];
     row?.el.scrollIntoView({ block: 'nearest' });
   }
@@ -504,26 +632,33 @@ const frame = () => {
   put('now-artist', view.deck === null ? '' : T.artist);
   put('now-section', view.playing ? (view.section === 'mix' ? 'Übergang' : (SECTIONS[view.section]?.name ?? 'Countdown')) : 'Bereit');
   put('now-bar', view.playing ? `${view.bar + 1}/${view.bars}` : '');
-  put('bpm', String(Math.round(view.playing || view.deck === null ? (view.playing ? view.bpm : T.bpm) : 240 / (T.bars[1] - T.bars[0]))));
+  const beat = Math.floor(view.s / 4);
+  put('pos', `${Math.floor(view.at) + 1}.${view.playing ? beat + 1 : 1}`);
+  [...$('beats').children].forEach((el, i) => set(el, 'on', view.playing && i === beat));
+  const tempo = view.playing ? view.bpm : view.deck === null ? T.bpm : 240 / (T.bars[1] - T.bars[0]);
+  put('bpm', signed(tempo));
   put('key', T.key);
   const left = Math.max(0, Math.ceil(((target ?? nextMidnight()) - Date.now()) / 1000));
   put('clock', `${Math.floor(left / 3600)}:${two(Math.floor(left / 60) % 60)}:${two(left % 60)}`);
-  put('clock-label', rehearsal ? 'Probe' : $('arm').checked ? 'bis Mitternacht' : 'Countdown aus');
+  put('clock-label', rehearsal ? 'Probe' : $('arm').checked ? 'Bis Mitternacht' : 'Mitternacht, Countdown aus');
   rows.forEach((r) => {
+    const far = 100 * (r.bpm / tempo - 1);
+    const text = Math.abs(far) < 0.3 ? '0 %' : `${far > 0 ? '+' : ''}${signed(far)} %`;
+    if (r.el.cells[4].textContent !== text) r.el.cells[4].textContent = text;
     set(r.el, 'on', r.set ? view.deck === r.i : view.deck === null && view.track === r.i);
     set(r.el, 'next', r.set ? st?.queueDeck === r.i || (st?.mix?.deck === r.i && view.section !== 'mix') : st?.queueTrack === r.i || (st?.mix?.track === r.i && view.section !== 'mix'));
   });
-  for (const id of ['groove', 'break', 'build', 'drop']) {
-    set(pads[id], 'lit', view.playing && view.section === id);
-    set(pads[id], 'ask', st?.queueSection === id);
-    pads[id].disabled = view.deck !== null && !T.parts.some(([p]) => p === id);
-  }
+  showParts(st);
+  showPlan(st, T);
   set($('auto'), 'lit', st?.auto ?? true);
   $('cancel').disabled = !engine?.pending;
   const levels = {};
   if (engine) {
-    for (const [id, m] of Object.entries(engine.meters)) drawMeter(fader[id], (levels[id] = loudness(m)));
-    drawMeter(fader.volume, loudness(engine.analyser));
+    for (const [id, m] of Object.entries(engine.meters)) drawMeter(fader[id], loudness(m));
+    for (const [id, m] of Object.entries(engine.lanes)) levels[id] = loudness(m);
+    const top = loudness(engine.analyser);
+    drawMeter(fader.volume, top);
+    held10 = Math.max(top, held10 * 0.985);
   }
   for (const f of FADERS) if (f.key) set(f.button, 'lit', Number(f.el.value) > 0);
   if (document.body.classList.contains('show')) drawStage($('stage'), view, engine?.analyser, true, target, T);
@@ -531,9 +666,22 @@ const frame = () => {
     if (view.playing) remember(now, levels);
     const at = position();
     const wave = view.deck === null ? null : peaks[view.deck];
-    const shown = { drums: Number(fader.drums.el.value), bass: Number(fader.bass.el.value), melody: Number(fader.melody.el.value) };
+    const square = (id) => Number(fader[id].el.value) ** 2;
+    const drums = square('drums');
+    const shown = { kick: drums, snare: drums, hats: drums, bass: square('bass'), melody: square('melody') };
     drawWave($('wave'), T, at, wave, shown, view.playing, now, view.long * 1000);
     drawOverview($('overview'), T, at, wave, hover);
+    drawSpectrum($('spectrum'), engine?.analyser);
+    if (now - told > 200) {
+      told = now;
+      put('peak', view.playing && held10 > 0.001 ? signed(20 * Math.log10(held10)) : '−∞');
+      tellLanes(wave, T, at, levels, shown);
+      if (ctx) {
+        put('audio', `${signed(ctx.sampleRate / 1000, 0)} kHz, Verzögerung ${Math.round(1000 * (ctx.baseLatency + (ctx.outputLatency || 0)))} ms`);
+        const n = ctx.playbackStats?.underrunEvents;
+        put('dropouts', n === undefined ? '' : `Aussetzer ${n}`);
+      }
+    }
   }
 };
 
