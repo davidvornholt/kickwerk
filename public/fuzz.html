@@ -1,0 +1,44 @@
+<!doctype html><script type="module">
+import { createEngine } from './engine.js';
+const q = new URLSearchParams(location.search);
+const seed0 = Number(q.get('seed') ?? 1), out = [];
+try {
+  const { tracks } = await (await fetch('set/index.json')).json();
+  let x = seed0; const r = () => ((x = (x * 48271) % 2147483647) / 2147483647);
+  let last = null;
+  const ctx = new OfflineAudioContext(2, 48000, 48000);
+  const e = createEngine(ctx, { onStep: (t, s) => { if (s.s === 0) last = { t, s }; } });
+  const { st } = e; const set = e.attachSet(tracks); set.keep = () => {};
+  const real = fetch; window.fetch = (u, o) => (String(u).endsWith('.opus') ? Promise.resolve(new Response('')) : real(u, o));
+  const buf = ctx.createBuffer(2, 48000, 48000);
+  ctx.decodeAudioData = async () => buf;
+  for (let i = 0; i < tracks.length; i++) await set.load(i);
+  const bad = (w) => { out.push(`${w} at ${JSON.stringify(st)} after ${log.slice(-6).join(' | ')}`); };
+  const log = [];
+  e.startDeck(0, 0.05);
+  let t = 0.05, state = '', since = 0;
+  const seen = {};
+  for (let n = 0; n < Number(q.get('n') ?? 4000) && out.length < 5; n++) {
+    t += 0.5; e.tick(t);
+    if (!(st.next >= t) || st.next > t + 1) { bad('stuck clock ' + st.next + ' ' + t); break; }
+    if (!(st.bpm > 100 && st.bpm < 200)) { bad('bpm ' + st.bpm); break; }
+    if (st.section === 'mix' && !st.mix) bad('stale mix');
+    const now = st.deck ? 'd' + st.deck.i : 't' + st.track + st.section;
+    if (st.mix) { if (++since > 160) { bad('endless mix'); since = 0; } } else since = 0;
+    seen[st.section] = (seen[st.section] ?? 0) + 1;
+    const p = r();
+    const say = (w, f) => { log.push(w + '@' + n); f(); };
+    if (p < 0.03) { const i = Math.floor(r() * 9); say('deck' + i, () => e.deck(i)); }
+    else if (p < 0.05) { const i = Math.floor(r() * 9); say('track' + i, () => e.track(i)); }
+    else if (p < 0.09) { const s = ['groove', 'break', 'build', 'drop'][Math.floor(r() * 4)]; say(s, () => e.section(s)); }
+    else if (p < 0.12) say('cancel', () => e.cancel());
+    else if (p < 0.14) say('seek', () => e.seek(r() < 0.5 ? -4 : 4));
+    else if (p < 0.15) say('auto', () => { st.auto = !st.auto; });
+    else if (p < 0.17 && log.length) { const l = log.at(-1).split('@')[0]; const m = l.match(/^(deck|track)(\d+)$/); if (m) say(l, () => e[m[1]](Number(m[2]))); }
+    if (e.pending && !st.mix && st.queueDeck === null && st.queueTrack === null && st.queueSection === null) bad('pending without reason');
+    await null;
+  }
+  out.push('done ' + seed0 + ' ' + JSON.stringify(seen) + ' ops ' + log.length);
+} catch (err) { out.push(String(err.stack)); }
+document.title = 'x'; await fetch('/render/fuzz' + seed0, { method: 'POST', body: out.join('\n') });
+</script>

@@ -375,7 +375,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   const st = {
     playing: false, track: 0, section: 'intro', step: 0, bpm: 138, target: 138, next: 0, auto: true, journey: 0,
     bars: 0, queueSection: null, queueTrack: null, midnight: null, phase: null, pass: 0,
-    deck: null, queueDeck: null, resume: 0, seek: null, mix: null, now: false, // a recording that plays instead of the synths
+    deck: null, queueDeck: null, resume: 0, seek: null, mix: null, now: false, back: false, // a recording that plays instead of the synths
   };
   const user = { filter: 0, space: 0 };
   let rand = dsp.rng(2027);
@@ -768,6 +768,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     const count = set.barCount(deck.i);
     const before = set.partAt(deck.i, deck.bar).part;
     let bar = deck.bar + 1;
+    if (st.queueSection && set.find(deck.i, st.queueSection, deck.bar) === null) st.queueSection = null;
     const jump = (b) => {
       set.play(deck.i, b, t);
       deck.loop = b;
@@ -776,20 +777,20 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     };
     const phrase = (b) => (b - set.partAt(deck.i, b).from) % 4 === 0 || set.partAt(deck.i, b).from === b;
     if (mix) {
-      if (bar >= count) bar = jump(Math.max(0, count - MIX));
+      // The track must not run out during its last bars, so it steps back before they begin.
+      if (!mix.n && bar + mix.over > count) bar = jump(Math.max(0, bar - 4 * Math.ceil((bar + mix.over - count) / 4)));
+      else if (bar >= count) bar = jump(Math.max(0, count - MIX));
     } else if (st.queueSection && (st.now || deck.led || phrase(bar))) {
       const to = st.queueSection;
       const b = set.find(deck.i, to, deck.bar);
       st.queueSection = null;
       st.now = false;
       deck.led = false;
-      if (b !== null) {
-        bar = jump(b);
-        if (to === 'break') {
-          play(kit.impact, t, 0.25, fx, { rev: 0.4 });
-          fall(t, 2.5);
-        } else play(kit.crash, t, to === 'drop' ? 0.26 : 0.16, fx, { rev: 0.2 });
-      }
+      bar = jump(b);
+      if (to === 'break') {
+        play(kit.impact, t, 0.25, fx, { rev: 0.4 });
+        fall(t, 2.5);
+      } else play(kit.crash, t, to === 'drop' ? 0.26 : 0.16, fx, { rev: 0.2 });
     } else if (bar >= count) {
       const next = set.tracks[deck.i + 1];
       if (st.auto && next?.follows && set.ready(deck.i + 1)) return enterDeck(deck.i + 1, t);
@@ -805,7 +806,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     deck.bar = bar;
     st.step = 0;
     // The bar before a jump leads up to it.
-    if (st.queueSection && !mix && phrase(bar + 1) && set.find(deck.i, st.queueSection, bar) !== null) {
+    if (st.queueSection && !mix && phrase(bar + 1)) {
       deck.led = true;
       const length = set.barLength(deck.i, bar);
       if (st.queueSection !== 'break') riser(t, length, 0.12);
@@ -847,6 +848,21 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   // Decides at each bar line what comes next.
   const barLine = (t) => {
     const bar = st.step >> 4;
+    if (st.back) {
+      st.back = false;
+      if (st.mix && st.section !== 'mix') {
+        // Take the transition back: the old track returns in full.
+        endMix(t);
+        pre.gain.setTargetAtTime(0.8, t, 0.01);
+        rumbleGain.gain.setTargetAtTime(st.deck ? 0 : TRACKS[st.track].rumble * 0.5, t, 0.02);
+        if (st.deck) {
+          const { i, bar: from } = st.deck;
+          deckBar(t);
+          if (st.deck?.i === i && st.deck.bar === from + 1) set.play(i, from + 1, t);
+          return;
+        }
+      }
+    }
     if (st.phase !== 'wait') {
       const deckReady = st.queueDeck !== null && set?.ready(st.queueDeck);
       const skip = st.now && (deckReady || st.queueTrack !== null);
@@ -1023,6 +1039,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     stop() {
       endMix(ctx.currentTime);
       st.now = false;
+      st.back = false;
       st.playing = false;
       st.phase = null;
       st.queueSection = null;
@@ -1051,7 +1068,9 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     },
     // Asking twice for the same track or part skips the transition and takes the next bar.
     async deck(i) {
-      if (st.queueDeck === i || st.mix?.deck === i || st.deck?.i === i) st.now = true;
+      if (st.deck?.i === i) return this.cancel(); // the playing track stays
+      st.back = false;
+      if (st.queueDeck === i || st.mix?.deck === i) st.now = true;
       st.queueTrack = null;
       if (st.mix?.deck === i) return;
       st.queueDeck = i;
@@ -1060,6 +1079,18 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     section(name) {
       if (st.queueSection === name) st.now = true;
       st.queueSection = name;
+    },
+    // Drops what was asked for. A transition can be taken back while the old track still plays.
+    cancel() {
+      st.queueSection = null;
+      st.queueTrack = null;
+      st.queueDeck = null;
+      st.now = false;
+      st.back = Boolean(st.mix);
+    },
+    // What cancel() would take back: a track, a part, or nothing.
+    get pending() {
+      return st.queueDeck !== null || st.queueTrack !== null || st.queueSection !== null || (st.mix !== null && st.section !== 'mix' && !st.back);
     },
     // Jumps by whole bars at the next sixteenth.
     seek(bars) {
@@ -1072,6 +1103,8 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
       applyMutes();
     },
     track(i) {
+      if (!st.deck && st.track === i && st.section !== 'mix') return this.cancel();
+      st.back = false;
       if (st.queueTrack === i || st.mix?.track === i) st.now = true;
       st.queueDeck = null;
       if (st.mix?.track !== i) st.queueTrack = i;

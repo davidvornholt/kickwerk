@@ -6,7 +6,7 @@ STEMS_DIR holds {drums,bass,other,vocals}.wav for the whole recording, such as D
 BARS.npy lists the start of every 4/4 bar in seconds; Beat This! (CPJKU) finds downbeats reliably.
 PLAN.json: {"tracks": [{"file", "name", "artist", "color", "key", "root", "scale", "lead", "gain",
 "use": [[from, to, "whole" | "novocals"], ...], "parts": [["intro", seconds], ...],
-"shift"}]}. "shift" (seconds) corrects where the kicks sit behind the bar lines.
+"shift", "quiet": [[stem, from, to, dB], ...]}]}. "quiet" turns a stem down for a moment. "shift" (seconds) corrects where the kicks sit behind the bar lines.
 The stretches in "use" are joined into one track; "novocals" leaves the voice stem out. Times snap to the
 nearest bar line. Part names are those of SECTIONS in tracks.js. Needs numpy, soundfile and ffmpeg.
 
@@ -48,6 +48,10 @@ def cut(t):
             y = read("other" if stem == "melody" else stem, start, end)
             if stem == "melody" and how == "whole":
                 y += read("vocals", start, end)
+            for name, qa, qz, db in t.get("quiet", []):
+                if name == stem:
+                    at_ = start + np.arange(len(y)) / sr
+                    y *= (10 ** (np.interp(at_, [qa - 0.01, qa, qz, qz + 0.05], [0, db, db, 0]) / 20)).astype("float32")[:, None]
             ramp = np.linspace(0, 1, int(FADE * sr), dtype="float32")[:, None]
             if n:
                 k = len(ramp)

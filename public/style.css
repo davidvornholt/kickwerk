@@ -57,7 +57,7 @@ button.lit { background: var(--ink); border-color: #000; color: var(--key); }
 button.lit kbd { color: var(--key-low); }
 button.ask { box-shadow: inset 0 4px 0 var(--signal); }
 button:disabled { opacity: 0.4; cursor: default; }
-.transport { display: grid; grid-template-columns: 1.2fr 1.3fr 1.3fr 1fr; gap: 8px; }
+.transport { display: grid; grid-template-columns: 0.8fr 0.85fr 0.85fr 1.15fr 1.3fr; gap: 8px; }
 .transport button { height: 42px; }
 .transport kbd { float: right; }
 #play { font-weight: 700; font-size: 17px; }
@@ -85,7 +85,21 @@ dialog h2 { font-size: 15px; margin: 16px 0 6px; }
 dialog h2:first-child { margin-top: 0; }
 dialog label { display: flex; align-items: center; gap: 10px; margin: 7px 0; }
 dialog label select, dialog label input[type='range'] { flex: 1; }
-dialog input { accent-color: var(--ink); }
+dialog input[type='checkbox'] { appearance: none; flex: none; width: 40px; height: 22px; margin: 0; cursor: pointer; background: linear-gradient(var(--ink), var(--ink)) 3px 3px / 16px 16px no-repeat var(--key); border: 0; border-bottom: 2px solid var(--key-low); }
+dialog input[type='checkbox']:checked { background: linear-gradient(var(--key), var(--key)) 21px 3px / 16px 16px no-repeat var(--signal); border-color: #a83509; }
+dialog input[type='range'] { appearance: none; height: 22px; margin: 0; cursor: grab; background: linear-gradient(0deg, transparent 9px, var(--ink) 9px, var(--ink) 12px, transparent 12px); }
+dialog input[type='range']::-webkit-slider-thumb { appearance: none; width: 14px; height: 22px; border: 0; background: linear-gradient(90deg, transparent 6px, #fff 6px, #fff 8px, transparent 8px), var(--ink); }
+select { appearance: none; padding-right: 30px; background: linear-gradient(var(--ink), var(--ink)) right 12px center / 9px 2px no-repeat, linear-gradient(var(--ink), var(--ink)) right 12px center / 9px 2px no-repeat, var(--key); background-position: right 12px top calc(50% - 3px), right 12px top calc(50% + 3px); }
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select { background: var(--key); padding-right: 12px; }
+  ::picker(select) { border: 0; border-bottom: 3px solid var(--key-low); background: var(--key); }
+  option { padding: 6px 12px; }
+  option:hover, option:focus-visible { background: var(--signal); color: #fff; outline: 0; }
+  option:checked { font-weight: 700; }
+  option::checkmark { display: none; }
+}
+.library { scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
 .row { display: flex; justify-content: space-between; margin-top: 16px; }
 
 body.show main, body.show footer, body.show .read, body.show #wave, body.show #overview { display: none; }

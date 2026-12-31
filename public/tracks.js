@@ -221,7 +221,7 @@ export const SECTIONS = {
   break: { name: 'Pause', bars: 8, layers: ['seq', 'stab', 'pad'] },
   build: { name: 'Aufbau', bars: 8, layers: ['seq', 'stab', 'pad'] },
   drop: { name: 'Drop', bars: 32, layers: ['kick', 'bass', 'hats', 'perc', 'brk', 'seq', 'stab', 'pad'] },
-  outro: { name: 'Ausklang', bars: 8, layers: ['kick', 'bass', 'hats', 'perc'] },
+  outro: { name: 'Outro', bars: 8, layers: ['kick', 'bass', 'hats', 'perc'] },
 };
 
 export const JOURNEY = ['intro', 'groove', 'break', 'build', 'drop', 'break', 'build', 'drop', 'outro'];

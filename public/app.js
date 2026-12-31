@@ -233,8 +233,9 @@ const jump = async (bars) => {
     pendingBar = view.at;
   }
 };
-const toggleLoop = () => { engine.st.auto = !engine.st.auto; };
-keymap.set('a', toggleLoop);
+const toggleAuto = () => { engine.st.auto = !engine.st.auto; };
+keymap.set('a', toggleAuto);
+keymap.set('escape', () => engine.cancel());
 keymap.set('arrowleft', () => jump(-4));
 keymap.set('arrowright', () => jump(4));
 
@@ -247,7 +248,7 @@ const DO = {
   low: ['Dumpf', ...hold('filter', -0.55)], high: ['Dünn', ...hold('filter', 0.6)], echo: ['Echo', ...hold('space', 0.75)],
   crash: ['Crash', () => engine.hit('crash')], impact: ['Einschlag', () => engine.hit('impact')], clap: ['Clap', () => engine.hit('clap')],
   siren: ['Sirene', () => engine.hit('siren')], bell: ['Glocke', () => engine.hit('bell')], firework: ['Feuerwerk', () => engine.hit('firework')],
-  next: ['Nächster', chooseNext], back: ['Zurück', () => jump(-4)], fwd: ['Vor', () => jump(4)], loop: ['Schleife', toggleLoop],
+  next: ['Nächster', chooseNext], back: ['Zurück', () => jump(-4)], fwd: ['Vor', () => jump(4)], auto: ['Autopilot', toggleAuto], cancel: ['Abbrechen', () => engine.cancel()],
   drums: ['Schlagzeug', () => cutChannel('drums')], bass: ['Bass', () => cutChannel('bass')], melody: ['Melodie', () => cutChannel('melody')],
 };
 const PADS = { groove: 'X', break: 'C', build: 'V', drop: 'N', kick: 'S', stutter: 'D', low: 'R', high: 'T', echo: 'Z', next: 'U', crash: 'F', impact: 'G', clap: 'H', siren: 'J', bell: 'K', firework: 'L' };
@@ -277,7 +278,8 @@ const toggle = async () => {
 $('play').addEventListener('click', toggle);
 $('back').addEventListener('click', () => jump(-4));
 $('fwd').addEventListener('click', () => jump(4));
-$('loop').addEventListener('click', async () => { await boot(); toggleLoop(); });
+$('auto').addEventListener('click', async () => { await boot(); toggleAuto(); });
+$('cancel').addEventListener('click', () => engine.cancel());
 
 // The overview jumps to where it is clicked.
 let hover = null;
@@ -292,6 +294,7 @@ $('close').addEventListener('click', () => $('settings').close());
 $('arm').addEventListener('change', async (e) => { await boot(); rehearsal = false; arm(e.target.checked ? nextMidnight() : null); });
 $('rehearse').addEventListener('click', async () => { $('settings').close(); await boot(); rehearsal = true; arm(Date.now() + 50000); });
 $('clockout').addEventListener('change', (e) => {
+  $('ahead').hidden = !e.target.checked;
   if (e.target.checked) clockStartAsked = true;
   else if (clockRunning) { send([0xfc]); clockRunning = false; }
 });
@@ -327,7 +330,7 @@ const PLAY_FROM = 72;
 const CONTROL = {
   36: DO.break, 38: DO.build, 40: DO.drop, 41: DO.groove, 43: DO.next, 45: DO.kick, 47: DO.stutter,
   37: DO.crash, 39: DO.impact, 42: DO.clap, 44: DO.siren, 46: DO.firework,
-  48: DO.back, 50: DO.fwd, 52: DO.loop, 53: DO.drums, 55: DO.bass, 57: DO.melody, 59: DO.echo,
+  48: DO.back, 50: DO.fwd, 51: DO.cancel, 52: DO.auto, 53: DO.drums, 55: DO.bass, 57: DO.melody, 59: DO.echo,
   49: DO.bell, 54: DO.low, 56: DO.high,
 };
 // The third octave starts the first tracks of the list.
@@ -515,7 +518,8 @@ const frame = () => {
     set(pads[id], 'ask', st?.queueSection === id);
     pads[id].disabled = view.deck !== null && !T.parts.some(([p]) => p === id);
   }
-  set($('loop'), 'lit', st ? !st.auto : false);
+  set($('auto'), 'lit', st?.auto ?? true);
+  $('cancel').disabled = !engine?.pending;
   const levels = {};
   if (engine) {
     for (const [id, m] of Object.entries(engine.meters)) drawMeter(fader[id], (levels[id] = loudness(m)));

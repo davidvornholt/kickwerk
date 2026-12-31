@@ -28,9 +28,10 @@
   <section class="right">
     <div class="transport">
       <button id="play">Start</button>
-      <button id="back" title="Pfeiltaste links">4 Takte zurück</button>
-      <button id="fwd" title="Pfeiltaste rechts">4 Takte vor</button>
-      <button id="loop"><kbd>A</kbd>Schleife</button>
+      <button id="back" title="Pfeiltaste links">−4 Takte</button>
+      <button id="fwd" title="Pfeiltaste rechts">+4 Takte</button>
+      <button id="auto" title="Spielt von allein weiter: durch die Teile und in den nächsten Track. Ausgeschaltet wiederholen sich acht Takte."><kbd>A</kbd>Autopilot</button>
+      <button id="cancel" title="Nimmt den gewählten Track oder Teil zurück, auch im Übergang, solange der alte Track noch spielt." disabled><kbd>Esc</kbd>Abbrechen</button>
     </div>
     <div class="pads" id="pads"></div>
   </section>
@@ -45,13 +46,13 @@
 </footer>
 <dialog id="settings">
   <h2>Mitspielen</h2>
-  <label>Klang <select id="lead"></select></label>
+  <label>Klang der Tasten <select id="lead"></select></label>
   <label class="check"><input id="snap" type="checkbox" checked> Falsche Töne auf die Tonart ziehen</label>
   <h2>Yamaha</h2>
   <label class="check"><input id="local" type="checkbox"> Eigenen Klang des Yamaha ausschalten</label>
   <label class="check"><input id="control" type="checkbox" checked> Untere drei Oktaven steuern die App</label>
   <label class="check"><input id="clockout" type="checkbox"> Groove Creator im Takt mitlaufen lassen</label>
-  <label>Versatz <input id="offset" type="range" min="-60" max="100" step="1" value="20"><output id="offset-out">20 ms</output></label>
+  <label id="ahead" hidden>Groove Creator früher starten <input id="offset" type="range" min="-60" max="100" step="1" value="20"><output id="offset-out">20 ms</output></label>
   <h2>Mitternacht</h2>
   <label class="check"><input id="arm" type="checkbox"> Countdown um 0:00 Uhr</label>
   <div class="row"><button id="rehearse">Countdown proben (50 Sekunden)</button><button id="close">Schließen</button></div>
