@@ -1,6 +1,6 @@
 import * as dsp from './dsp.js';
 import { createSet } from './set.js';
-import { JOURNEY, LAYERS, SECTIONS, TRACKS } from './tracks.js';
+import { barsOf, HALF, HALVES, JOURNEY, LAYERS, SECTIONS, TRACKS } from './tracks.js';
 
 const hz = (m) => 440 * 2 ** ((m - 69) / 12);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -512,11 +512,14 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     g.linearRampToValueAtTime(1, t + 0.045);
   };
 
+  // The playing track as its first or its second half has it
+  const playing = () => HALVES[st.track][st.journey >= HALF ? 1 : 0];
+
   const enter = (section, t) => {
     st.section = section;
     st.step = 0;
-    st.bars = SECTIONS[section]?.bars ?? 16;
-    const T = TRACKS[st.track];
+    st.bars = SECTIONS[section] ? barsOf(st.journey) : 16;
+    const T = playing();
     const len = (60 / st.bpm) * 4;
     const level = T.level?.[section] ?? { intro: 0.66, groove: 0.7, outro: 0.68 }[section] ?? 0.8;
     pre.gain.setTargetAtTime(level, t, 0.004);
@@ -630,7 +633,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
   const tonal = (T, sec, bar, s, t, d6) => {
     const inDrop = sec === 'drop';
     const open = openness(bar + s / 16);
-    const on = (id) => (SECTIONS[sec]?.layers ?? ['pad']).includes(id);
+    const on = (id) => (T.layers?.[sec] ?? SECTIONS[sec]?.layers ?? ['pad']).includes(id);
     const cut = bar % 8 === 7 && s >= 12 && (inDrop || (sec === 'build' && T.bridge));
     const swung = t + (s % 2 ? T.swing * d6 : 0);
 
@@ -646,8 +649,8 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       }
     }
 
-    const q = T.seq;
-    if (q && on('seq') && !cut) {
+    for (const q of [T.seq, T.hook]) {
+      if (!q || cut || (q === T.hook ? !q.order[sec] : !on('seq'))) continue;
       const pos = bar * 16 + s;
       let pattern;
       if (q.order) pattern = rowAt(q, sec, bar);
@@ -737,14 +740,14 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
   };
 
   const scheduleStep = (t) => {
-    const T = TRACKS[st.track];
+    const T = playing();
     const s = st.step % 16;
     const bar = st.step >> 4;
     if (T.bridge?.order[st.section] && !st.mix) bridge(T, st.section, bar, s, t);
     const d6 = 60 / st.bpm / 4;
     if (['intro', 'groove', 'drop', 'outro'].includes(st.section)) {
       if (!st.mix) drums(T, st.section, bar, s, t, d6);
-      else if (st.mix.n < SWAP * 2) mixDrums(st.track, st.section, bar, s, t, d6, st.mix.n >= SWAP);
+      else if (st.mix.n < SWAP * 2) mixDrums(T, st.section, bar, s, t, d6, st.mix.n >= SWAP);
     }
     if (!st.mix && st.section === 'build') roll(T, bar, s, t, st.bars);
     if (st.section === 'countdown') countdown(bar, s, t);
@@ -841,19 +844,19 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       mix.beats += 1;
       if (mix.deck !== undefined) onHit(t, 'kick');
     }
-    if (mix.track !== undefined) mixDrums(mix.track, 'groove', 4 + mix.n, s, t, length, mix.n < SWAP);
+    if (mix.track !== undefined) mixDrums(TRACKS[mix.track], 'groove', 4 + mix.n, s, t, length, mix.n < SWAP);
     if (st.section === 'mix') {
       const at = mix.n - MIX;
-      const shown = mix.deck !== undefined ? { deck: mix.deck, at: set.tracks[mix.deck].entry + at } : { deck: null, track: mix.track, at: 0 };
+      const shown = mix.deck !== undefined ? { deck: mix.deck, at: set.tracks[mix.deck].entry + at } : { deck: null, track: mix.track, at: SECTIONS.intro.bars + 4 + at };
       onStep(t, { ...st, ...shown, bar: st.step >> 4, s, long: 240 / st.bpm });
     }
   };
   // Drums of a synth track without its fills, and on request without kick and breakbeat.
-  const mixDrums = (track, section, bar, s, t, length, tops) => {
-    drumTrack = track;
+  const mixDrums = (T, section, bar, s, t, length, tops) => {
+    drumTrack = TRACKS.findIndex(({ name }) => name === T.name);
     plain = true;
     topsOnly = tops;
-    drums(TRACKS[track], section, bar, s, t, length);
+    drums(T, section, bar, s, t, length);
     drumTrack = null;
     plain = false;
     topsOnly = false;
@@ -951,9 +954,9 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     const s = st.step % 16;
     let bar = (st.step >> 4) + by;
     let j = st.journey;
-    while (bar < 0 && j > 0) bar += SECTIONS[JOURNEY[--j]].bars;
-    while (j < JOURNEY.length - 1 && bar >= SECTIONS[JOURNEY[j]].bars) bar -= SECTIONS[JOURNEY[j++]].bars;
-    bar = clamp(bar, 0, SECTIONS[JOURNEY[j]].bars - 1);
+    while (bar < 0 && j > 0) bar += barsOf(--j);
+    while (j < JOURNEY.length - 1 && bar >= barsOf(j)) bar -= barsOf(j++);
+    bar = clamp(bar, 0, barsOf(j) - 1);
     if (j !== st.journey || JOURNEY[j] === 'build') {
       st.journey = j;
       enter(JOURNEY[j], t);
@@ -1036,6 +1039,8 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       st.queueSection = null;
       return;
     }
+    // The bar before a chosen part leads up to it.
+    if (st.queueSection && st.queueSection !== 'break' && st.section !== 'build' && bar % 4 === 3) riser(t, 240 / st.bpm, 0.12);
     if (!done) return;
     if (st.section === 'build') {
       st.journey = JOURNEY.indexOf('drop', st.journey);
@@ -1045,9 +1050,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       if (st.journey >= JOURNEY.length) {
         st.journey = 0;
         const last = TRACKS.length - 1; // the New Year track waits for midnight
-        let nextTrack = st.track >= last - 1 ? 0 : st.track + 1;
-        while (nextTrack < last && TRACKS[nextTrack].hard) nextTrack += 1;
-        if (nextTrack >= last) nextTrack = 0;
+        const nextTrack = st.track >= last - 1 ? 0 : st.track + 1;
         if (nextTrack === 0) {
           st.pass += 1;
           if (set?.ready(st.resume)) return startMix({ deck: st.resume }, t);
@@ -1089,8 +1092,8 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
         st.target = st.bpm;
         st.auto = true;
         setSpace(m);
-        enter('drop', m);
         st.journey = JOURNEY.lastIndexOf('drop');
+        enter('drop', m);
         midnightHit(m);
       } else if (!st.phase && st.step % 16 === 0 && st.step > 0) barLine(st.next);
       else if (st.phase === 'wait' && st.step % 16 === 0) barLine(st.next);

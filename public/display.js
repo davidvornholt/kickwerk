@@ -1,5 +1,5 @@
 // The waveforms, a scrolling close-up around the playhead and the whole track, and the spectrum.
-import { JOURNEY, SECTIONS } from './tracks.js';
+import { barsOf, JOURNEY, SECTIONS } from './tracks.js';
 
 const RATE = 150; // frames a second in the .peaks files
 export const LANES = ['kick', 'snare', 'hats', 'bass', 'melody'];
@@ -29,7 +29,7 @@ export const partsOf = (track) => {
     return { total, parts: track.parts.map(([id, from], i) => ({ id, from, to: track.parts[i + 1]?.[1] ?? total })) };
   }
   let from = 0;
-  const parts = JOURNEY.map((id) => ({ id, from, to: (from += SECTIONS[id].bars) }));
+  const parts = JOURNEY.map((id, j) => ({ id, from, to: (from += barsOf(j)) }));
   return { total: from, parts };
 };
 

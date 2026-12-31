@@ -588,7 +588,9 @@ const showPlan = (st, T) => {
     const left = mix ? 8 - mix.n : null;
     return say(mix ? 'Übergang zu' : 'Gewählt', t.name, row.set ? t.artist : '', `${left === null ? 'beginnt am nächsten Takt' : `in ${left} ${left === 1 ? 'Takt' : 'Takten'}`}, ${T.key} zu ${t.key}`);
   }
-  if (st?.queueSection) return say('Gewählt', SECTIONS[st.queueSection].name, '', st.now ? 'am nächsten Takt' : 'an der nächsten Phrase');
+  // Parts change over at a phrase of four bars or where the playing one ends.
+  const wait = Math.min(4 - (view.bar % 4), view.bars - view.bar);
+  if (st?.queueSection) return say('Gewählt', SECTIONS[st.queueSection].name, '', st.now ? 'am nächsten Takt' : wait === 1 ? 'im nächsten Takt' : `in ${wait} Takten`);
   if (!view.playing) return say('Als Nächstes', '', '', '');
   if (!st.auto) return say('Autopilot aus', 'Schleife', '', 'Die Stelle wiederholt sich');
   const { total, parts } = partsOf(T);
@@ -606,11 +608,13 @@ const frame = () => {
     if (e.kind === 'step') {
       const { s } = e;
       Object.assign(view, { track: s.track, section: s.section, deck: s.deck, bar: s.bar, s: s.s, bars: s.bars, bpm: s.bpm, long: s.long, t: e.t });
-      if (s.deck !== null) view.at = s.at;
+      if (s.deck !== null || s.section === 'mix') view.at = s.at;
       else {
         const { parts } = partsOf(TRACKS[s.track]);
         const part = parts[s.journey];
-        view.at = part?.id === s.section ? part.from + Math.min(s.bar, part.to - part.from - 1) : 0;
+        // The countdown runs towards the last drop.
+        const drop = parts.findLast((p) => p.id === 'drop').from;
+        view.at = part?.id === s.section ? part.from + Math.min(s.bar, part.to - part.from - 1) : drop - (s.section === 'countdown' ? 16 - s.bar : 16);
       }
     }
     if (e.kind === 'kick') view.kick = now;
