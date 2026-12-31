@@ -75,6 +75,84 @@ export const shaker = (sr) => {
   return render(sr, 0.18, (t) => sand(r() * 2 - 1) * Math.min(1, t / 0.021) * Math.exp(-t / 0.033));
 };
 
+// A hollow block and the short knock of the beater, at two different sizes.
+export const wood = (sr, f) => {
+  const r = rng(942);
+  const tap = biquad('bp', 2400, 0.8, sr);
+  return render(sr, 0.27, (t) => {
+    const p = TAU * f * (t + 0.0007 * (1 - Math.exp(-t / 0.002)));
+    const block = Math.sin(p) + 0.63 * Math.sin(2.53 * p) * Math.exp(-t / 0.026) + 0.4 * Math.sin(4.1 * p) * Math.exp(-t / 0.011);
+    return Math.tanh(1.7 * block * Math.exp(-t / 0.048) + 2.4 * tap(2 * r() - 1) * Math.exp(-t / 0.006));
+  });
+};
+
+// The beads arrive in two waves as the wrist turns back.
+export const beads = (sr) => {
+  const r = rng(35);
+  const shell = biquad('bp', 5100, 1, sr);
+  return render(sr, 0.19, (t) => {
+    const density = Math.exp(-1 * ((t - 0.019) / 0.014) ** 2) + 0.6 * Math.exp(-1 * ((t - 0.09) / 0.026) ** 2);
+    return shell(r() < 0.24 * density ? 2 * r() - 1 : 0);
+  });
+};
+
+// Two offset sticks. The wires ring on through the second hit and get gated together.
+export const backbeat = (sr) => {
+  const r = rng(73);
+  const wires = biquad('hp', 820, 0.65, sr);
+  const room = biquad('lp', 5200, 0.7, sr);
+  return render(sr, 0.22, (t) => {
+    const u = Math.max(0, t - 0.018);
+    const head = Math.sin(TAU * (175 * t + 0.68 * (1 - Math.exp(-t * 95)))) * Math.exp(-t / 0.073)
+      + 0.46 * Math.sin(TAU * 293 * u) * Math.exp(-u / 0.045);
+    const env = Math.exp(-t / 0.071) + (u > 0 ? 0.84 * Math.exp(-u / 0.12) : 0);
+    return room(Math.tanh(2.1 * (head + wires(2 * r() - 1) * env))) * Math.min(1, (0.22 - t) * 22);
+  });
+};
+
+export const brush = (sr, dur) => {
+  const r = rng(99);
+  const sand = biquad('bp', 3400, 0.68, sr);
+  return render(sr, dur, (t) => sand(r() * 2 - 1) * (t / dur) ** 2 * (0.8 + 0.2 * Math.cos(TAU * 21 * t)));
+};
+
+// A pick damped against the bridge. The delay loop loses more treble with each pass.
+export const mutedString = (sr, f) => {
+  const r = rng(183);
+  const length = Math.round(sr / f + 0.5);
+  const line = Float32Array.from({ length }, () => r() * 2 - 1);
+  const body = biquad('bp', 570, 0.85, sr);
+  return render(sr, 0.32, (t, i) => {
+    const j = i % length;
+    const a = line[j];
+    line[j] = 0.47 * (a + line[(j + 1) % length]);
+    return Math.tanh(4 * body(a)) * Math.exp(-t / 0.106);
+  });
+};
+
+// Three strokes in one beat, with overlapping tails.
+export const triplet = (sr, bpm) => {
+  const skins = [wood(sr, 350), wood(sr, 234), darbuka(sr)];
+  const spacing = Math.round(sr * 20 / bpm);
+  return render(sr, 0.62, (_, i) =>
+    skins.reduce((sum, hit, j) => sum + (hit[i - j * spacing] ?? 0) * (1 - 0.15 * j), 0));
+};
+
+// Slow a pair of gated snare hits to a stop over two beats at 150 bpm.
+export const windDown = (sr) => {
+  const hit = backbeat(sr);
+  const drum = (i) => {
+    const n = Math.floor(i);
+    if (n < 0 || n + 1 >= hit.length) return 0;
+    return hit[n] + (i - n) * (hit[n + 1] - hit[n]);
+  };
+  let head = 0;
+  return render(sr, 0.8, (t) => {
+    head += 1.18 * (1 - t / 0.8) ** 2;
+    return (drum(head) + 0.85 * drum(head - 0.17 * sr)) * Math.min(1, (0.8 - t) * 5);
+  });
+};
+
 export const kick = (sr, { f = 46, top = 190, sweep = 0.032, decay = 0.26, drive = 2.5, click = 0.5, tone = 2600 }) => {
   let ph = 0;
   const r = rng(7);
