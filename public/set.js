@@ -1,23 +1,19 @@
-// Plays prepared recordings bar by bar: four stems per track, jumps and loops on the bar line.
+// Plays prepared recordings bar by bar: three stems per track, jumps and loops on the bar line.
 // tools/prepare-set.py describes and writes the files in public/set/, which stay out of Git.
-export const STEMS = [
-  { id: 'drums', name: 'Schlagzeug' },
-  { id: 'bass', name: 'Bass' },
-  { id: 'other', name: 'Melodie und Klänge' },
-  { id: 'vocals', name: 'Stimmen' },
-];
+export const STEMS = ['drums', 'bass', 'melody'];
 export const CUES = ['intro', 'groove', 'break', 'build', 'drop', 'outro'];
 const LOOP = 8;
 
-export const createSet = (ctx, dest, tracks) => {
-  const mutes = Object.fromEntries(STEMS.map((s) => [s.id, false]));
+export const createSet = (ctx, dest, tracks, meters = {}) => {
+  const levels = Object.fromEntries(STEMS.map((id) => [id, 1]));
   const bus = ctx.createGain();
   bus.connect(dest);
   const gains = {};
   let soft = 1; // level of the drums, lowered for a gentler sound
-  for (const { id } of STEMS) {
+  for (const id of STEMS) {
     gains[id] = ctx.createGain();
     gains[id].connect(bus);
+    if (meters[id]) gains[id].connect(meters[id]);
   }
   const loaded = new Map(); // track number → promise of buffers, then the buffers
   let sources = [];
@@ -25,7 +21,7 @@ export const createSet = (ctx, dest, tracks) => {
 
   const load = (i) => {
     if (loaded.has(i)) return Promise.resolve(loaded.get(i));
-    const job = Promise.all(STEMS.map(async ({ id }) => {
+    const job = Promise.all(STEMS.map(async (id) => {
       const r = await fetch(`set/${tracks[i].file}-${id}.opus`);
       if (!r.ok) throw new Error(`${tracks[i].file}-${id}: ${r.status}`);
       return [id, await ctx.decodeAudioData(await r.arrayBuffer())];
@@ -53,10 +49,12 @@ export const createSet = (ctx, dest, tracks) => {
     sources = [];
   };
 
-  const play = (i, bar, t) => {
+  // `into` is how much of the bar has already passed, from 0 to 1.
+  const play = (i, bar, t, into = 0) => {
     release(t);
     const buffers = loaded.get(i);
-    for (const { id } of STEMS) {
+    const { bars } = tracks[i];
+    for (const id of STEMS) {
       const src = ctx.createBufferSource();
       src.buffer = buffers[id];
       const g = ctx.createGain();
@@ -64,18 +62,18 @@ export const createSet = (ctx, dest, tracks) => {
       g.gain.linearRampToValueAtTime(1, t + 0.004);
       src.connect(g);
       g.connect(gains[id]);
-      src.start(t, tracks[i].bars[bar]);
+      src.start(t, bars[bar] + into * (bars[bar + 1] - bars[bar]));
       src.onended = () => g.disconnect();
       sources.push({ src, g });
     }
   };
 
-  const applyMutes = () => {
-    for (const { id } of STEMS) gains[id].gain.setTargetAtTime(mutes[id] || (held && (id === 'drums' || id === 'bass')) ? 0 : id === 'drums' ? soft : 1, ctx.currentTime, 0.02);
+  const apply = () => {
+    for (const id of STEMS) gains[id].gain.setTargetAtTime(held && id !== 'melody' ? 0 : levels[id] * (id === 'drums' ? soft : 1), ctx.currentTime, 0.02);
   };
 
   return {
-    tracks, mutes, load, keep, play, release, LOOP,
+    tracks, load, keep, play, release, LOOP,
     ready: (i) => loaded.has(i) && !(loaded.get(i) instanceof Promise),
     barCount: (i) => tracks[i].bars.length - 1,
     barLength: (i, bar) => tracks[i].bars[bar + 1] - tracks[i].bars[bar],
@@ -91,17 +89,17 @@ export const createSet = (ctx, dest, tracks) => {
       const all = tracks[i].parts.filter(([p]) => p === part).map(([, b]) => b);
       return all.find((b) => b > bar) ?? all[0] ?? null;
     },
-    mute(id) {
-      mutes[id] = !mutes[id];
-      applyMutes();
+    level(id, x) {
+      levels[id] = x;
+      apply();
     },
     drums(level) {
       soft = level;
-      applyMutes();
+      apply();
     },
     hold(on) {
       held = on;
-      applyMutes();
+      apply();
     },
   };
 };

@@ -1,7 +1,7 @@
+import { drawOverview, drawWave, partsOf, remember } from './display.js';
 import { createEngine, LEADS } from './engine.js';
 import { drawStage } from './stage.js';
-import { STEMS } from './set.js';
-import { LAYERS, SECTIONS, TRACKS } from './tracks.js';
+import { SECTIONS, TRACKS } from './tracks.js';
 
 const $ = (id) => document.getElementById(id);
 const LOOKAHEAD = 0.18;
@@ -11,13 +11,15 @@ let ctx = null;
 let engine = null;
 let bend = null;
 let midi = { in: null, out: null };
-let deck = null; // the prepared recordings, if there are any on this computer
+let deck = null; // plays the prepared recordings
+let recordings = []; // what there is of them on this computer
+const peaks = []; // their waveforms
 let target = null; // wall-clock time of the drop, in ms
 let rehearsal = false; // a test run hands back to the real countdown
 let clockRunning = false;
 let clockStartAsked = false;
 const queue = []; // things to show once they are heard
-const view = { track: 0, section: null, bar: 0, s: 0, bars: 8, deck: null, bpm: TRACKS[0].bpm, kick: 0, count: null, party: 0, playing: false };
+const view = { track: 0, section: null, bar: 0, s: 0, bars: 8, at: 0, long: 2, t: 0, journey: 0, deck: null, bpm: TRACKS[0].bpm, kick: 0, count: null, party: 0, playing: false };
 const held = new Map();
 const sustained = new Set();
 let sustain = false;
@@ -69,27 +71,17 @@ const firstBoot = async () => {
   bend = ctx.createConstantSource();
   bend.offset.value = 0;
   bend.start();
-  engine.volume(Number($('volume').value));
-  engine.liveVolume(Number($('live').value));
-  engine.filter(Number($('filter').value));
-  engine.space(Number($('space').value));
-  engine.hardness(Number($('hardness').value));
-  const manifest = await fetch('set/index.json').catch(() => null);
-  if (manifest?.ok) {
-    deck = engine.attachSet((await manifest.json()).tracks);
-    deck.load(0).catch(() => {});
-    buildDeck();
-    engine.hardness(Number($('hardness').value));
+  if (recordings.length) {
+    deck = engine.attachSet(recordings);
+    deck.load(engine.st.resume).catch(() => {});
   }
+  for (const f of FADERS) f.apply(Number(f.el.value));
   window.kickwerk = { ctx, engine, view, bootMs: performance.now() - began };
   new Worker('timer.js').onmessage = pump;
   await ctx.resume();
-  for (const name of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 'year']) {
-    fetch(`voice/${name}.wav`).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((b) => { engine.words[name] = b; });
-  }
 };
 
-const current = () => (view.deck === null || !deck ? TRACKS[view.track] : deck.tracks[view.deck]);
+const current = () => (view.deck === null ? TRACKS[view.track] : recordings[view.deck]);
 
 const start = async (track = view.track) => {
   if (track !== 'set') {
@@ -98,10 +90,11 @@ const start = async (track = view.track) => {
   }
   engine.st.section = 'intro';
   engine.st.journey = 0;
-  if (deck && track === 'set') {
+  if (track === 'set') {
     await deck.load(engine.st.resume);
     engine.startDeck(engine.st.resume, ctx.currentTime + 0.08);
   } else engine.start(ctx.currentTime + 0.08);
+  if (pendingBar) { engine.seek(pendingBar); pendingBar = 0; }
   view.playing = true;
   navigator.wakeLock?.request('screen').catch(() => {});
 };
@@ -125,7 +118,7 @@ const pump = () => {
       const when = toCtx(performance.now() + (target - Date.now()));
       // Once the drop is scheduled, its time must not be armed a second time.
       if (!engine.st.phase && when - ctx.currentTime > 1) engine.armMidnight(when);
-      if (!engine.st.playing && when - ctx.currentTime < 92 && when - ctx.currentTime > 33) start(NEW_YEAR);
+      if (!engine.st.playing && when - ctx.currentTime < 92 && when - ctx.currentTime > 33) { pendingBar = 0; start(NEW_YEAR); }
     }
   }
   if (!engine.st.playing) return;
@@ -140,106 +133,164 @@ const arm = (time) => {
 };
 
 // Controls
-const button = (parent, label, hint, key, fn, up) => {
+const FADERS = [
+  { id: 'drums', name: 'Schlagzeug', value: 1, key: 'Q', apply: (x) => engine.level('drums', x) },
+  { id: 'bass', name: 'Bass', value: 1, key: 'W', apply: (x) => engine.level('bass', x) },
+  { id: 'melody', name: 'Melodie', value: 1, key: 'E', apply: (x) => engine.level('melody', x) },
+  { id: 'live', name: 'Tasten', value: 0.4, apply: (x) => engine.liveVolume(x) },
+  { id: 'filter', name: 'Filter', value: 0, min: -1, first: true, apply: (x) => engine.filter(Math.abs(x) < 0.05 ? 0 : x) },
+  { id: 'space', name: 'Echo', value: 0, apply: (x) => engine.space(x) },
+  { id: 'hardness', name: 'Härte', value: 0.6, apply: (x) => engine.hardness(x) },
+  { id: 'volume', name: 'Gesamt', value: 0.9, apply: (x) => engine.volume(x) },
+];
+const fader = Object.fromEntries(FADERS.map((f) => [f.id, f]));
+const setFader = (id, x) => { fader[id].el.value = x; fader[id].apply(x); };
+for (const f of FADERS) {
+  const ch = document.createElement('div');
+  ch.className = f.first ? 'ch first' : 'ch';
+  ch.innerHTML = `<span>${f.name}</span><div class="slot">${f.min || f.id === 'space' || f.id === 'hardness' ? '' : '<canvas width="1" height="60"></canvas>'}<input type="range" aria-label="${f.name}" min="${f.min ?? 0}" max="1" step="0.01" value="${f.value}"></div>`;
+  f.el = ch.querySelector('input');
+  f.meter = ch.querySelector('canvas');
+  f.el.addEventListener('input', () => engine && f.apply(Number(f.el.value)));
+  f.el.addEventListener('dblclick', () => { f.el.value = f.value; if (engine) f.apply(f.value); });
+  // Arrow keys jump in the track, so a fader must not keep the focus.
+  f.el.addEventListener('pointerup', () => f.el.blur());
   const b = document.createElement('button');
-  b.innerHTML = `${key ? `<kbd>${key}</kbd>` : ''}${label}${hint === null ? '' : `<small>${hint}</small>`}`;
-  b.addEventListener('pointerdown', async (e) => {
-    if (e.button) return;
-    await boot();
-    fn();
-  });
-  if (up) for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => engine && up());
-  b.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.repeat) boot().then(fn); });
-  $(parent).append(b);
-  return b;
+  if (f.key) {
+    b.textContent = f.key;
+    b.title = `${f.name} an und aus`;
+    b.addEventListener('pointerdown', () => cutChannel(f.id));
+  } else {
+    b.textContent = f.min ? '0' : '';
+    b.style.visibility = f.min ? '' : 'hidden';
+    b.title = 'Filter aus';
+    b.addEventListener('pointerdown', () => { f.el.value = 0; if (engine) f.apply(0); });
+  }
+  f.button = b;
+  ch.append(b);
+  $('mixer').append(ch);
+}
+const cutChannel = async (id) => {
+  await boot();
+  const f = fader[id];
+  const x = Number(f.el.value);
+  if (x > 0) f.before = x;
+  setFader(id, x > 0 ? 0 : (f.before ?? 1));
 };
 
 const keymap = new Map();
 const keyup = new Map();
+for (const f of FADERS) if (f.key) keymap.set(f.key.toLowerCase(), () => cutChannel(f.id));
 
-const chooseTrack = (i) => (engine.st.playing ? engine.track(i) : ((startedSynth = true), (view.track = i), start(i)));
-const trackButtons = TRACKS.map((t, i) => {
-  const b = button('tracks', t.name, t.mood, i + 1, () => chooseTrack(i));
-  b.style.setProperty('--t', t.color);
-  keymap.set(String(i + 1), () => chooseTrack(i));
-  return b;
-});
+// Starting a track, now or at the next bar
+let pendingBar = 0; // where to start in a track chosen while stopped
+const choose = async ({ set, i }) => {
+  await boot();
+  if (engine.st.playing) {
+    if (set) await engine.deck(i);
+    else engine.track(i);
+    return;
+  }
+  pendingBar = 0;
+  if (set) engine.st.resume = i;
+  Object.assign(view, set ? { deck: i } : { deck: null, track: i });
+  await start(set ? 'set' : i);
+};
+let rows = [];
+const buildList = () => {
+  const length = (s) => `${Math.floor(s / 60)}:${two(Math.round(s % 60))}`;
+  const entry = (set) => (t, i) => {
+    const bpm = set ? 240 / ((t.bars.at(-1) - t.bars[0]) / (t.bars.length - 1)) : t.bpm;
+    const time = set ? t.bars.at(-1) : (partsOf(t).total * 240) / t.bpm;
+    return { set, i, cells: [t.name, set ? t.artist : t.mood, Math.round(bpm), length(time)] };
+  };
+  rows = [...recordings.map(entry(true)), ...TRACKS.map(entry(false))];
+  $('list').replaceChildren(...rows.map((r, n) => {
+    const tr = document.createElement('tr');
+    if (n && r.i === 0) tr.className = 'gap';
+    for (const text of [n + 1, ...r.cells]) tr.insertCell().textContent = text;
+    tr.addEventListener('click', () => choose(r));
+    r.el = tr;
+    return tr;
+  }));
+};
+const chosen = () => rows.findIndex((r) => (r.set ? view.deck === r.i : view.deck === null && view.track === r.i));
+const chooseNext = () => {
+  let n = (chosen() + 1) % rows.length;
+  if (!rows[n].set && rows[n].i === NEW_YEAR) n = 0; // waits for midnight
+  choose(rows[n]);
+};
 
 const chooseSection = (id) => {
   if (engine.st.playing) engine.section(id);
 };
-const SECTION_KEYS = { intro: 'Y', groove: 'X', break: 'C', build: 'V', drop: 'N', outro: 'M' };
-const sectionButtons = Object.fromEntries(Object.entries(SECTIONS).map(([id, s]) => {
-  const hint = { intro: 'Nur Kick und Bass', groove: 'Es läuft', break: 'Kick weg, Luft holen', build: 'Danach kommt der Drop', drop: 'Alles', outro: 'Wird leerer' }[id];
-  keymap.set(SECTION_KEYS[id].toLowerCase(), () => chooseSection(id));
-  return [id, button('sections', s.name, hint, SECTION_KEYS[id], () => chooseSection(id))];
-}));
-const autoButton = button('sections', 'Autopilot', 'Spielt allein weiter', 'A', () => toggleAuto());
-const toggleAuto = () => { engine.st.auto = !engine.st.auto; };
-keymap.set('a', toggleAuto);
-
-const muteButtons = LAYERS.map((l, i) => {
-  const key = 'QWERTZUI'[i];
-  keymap.set(key.toLowerCase(), () => engine.mute(l.id));
-  return button('mutes', l.name, null, key, () => engine.mute(l.id));
-});
-let deckButtons = [];
-let stemButtons = [];
-const chooseDeck = async (i) => {
-  if (engine.st.playing) await engine.deck(i);
+const jump = async (bars) => {
+  await boot();
+  if (engine.st.playing) engine.seek(bars);
   else {
-    engine.st.resume = i;
-    await start('set');
+    const { total } = partsOf(current());
+    view.at = Math.max(0, Math.min(total - 1, view.at + bars));
+    pendingBar = view.at;
   }
 };
-const buildDeck = () => {
-  deckButtons = deck.tracks.map((t, i) => {
-    const b = button('set', t.name, t.mood, null, () => chooseDeck(i));
-    b.style.setProperty('--t', t.color);
-    return b;
-  });
-  stemButtons = STEMS.map((s, i) => button('stems', s.name, null, 'QWER'[i], () => deck.mute(s.id)));
-  STEMS.forEach((s, i) => {
-    const key = 'qwer'[i];
-    const synth = keymap.get(key);
-    keymap.set(key, () => (view.deck === null ? synth() : deck.mute(s.id)));
-  });
-  $('set-row').hidden = false;
-  $('tracks-title').textContent = 'Eigene Tracks';
-};
+const toggleLoop = () => { engine.st.auto = !engine.st.auto; };
+keymap.set('a', toggleLoop);
+keymap.set('arrowleft', () => jump(-4));
+keymap.set('arrowright', () => jump(4));
 
-const HITS = [
-  ['Kick weg', 'Halten', 'S', () => engine.holdKick(true), () => engine.holdKick(false)],
-  ['Stottern', 'Halten', 'D', () => engine.stutter(true), () => engine.stutter(false)],
-  ['Crash', '', 'F', () => engine.hit('crash')],
-  ['Einschlag', '', 'G', () => engine.hit('impact')],
-  ['Clap', '', 'H', () => engine.hit('clap')],
-  ['Sirene', '', 'J', () => engine.hit('siren')],
-  ['Glocke', '', 'K', () => engine.hit('bell')],
-  ['Feuerwerk', '', 'L', () => engine.hit('firework')],
-];
-for (const [name, hint, key, down, up] of HITS) {
-  button('hits', name, hint, key, down, up);
-  keymap.set(key.toLowerCase(), down);
-  if (up) keyup.set(key.toLowerCase(), up);
-}
+const hold = (id, x) => [() => engine[id](x), () => engine[id](Number(fader[id].el.value))];
+const DO = {
+  groove: ['Groove', () => chooseSection('groove')], break: ['Pause', () => chooseSection('break')],
+  build: ['Aufbau', () => chooseSection('build')], drop: ['Drop', () => chooseSection('drop')],
+  kick: ['Kick weg', () => engine.holdKick(true), () => engine.holdKick(false)],
+  stutter: ['Stottern', () => engine.stutter(true), () => engine.stutter(false)],
+  low: ['Dumpf', ...hold('filter', -0.55)], high: ['Dünn', ...hold('filter', 0.6)], echo: ['Echo', ...hold('space', 0.75)],
+  crash: ['Crash', () => engine.hit('crash')], impact: ['Einschlag', () => engine.hit('impact')], clap: ['Clap', () => engine.hit('clap')],
+  siren: ['Sirene', () => engine.hit('siren')], bell: ['Glocke', () => engine.hit('bell')], firework: ['Feuerwerk', () => engine.hit('firework')],
+  next: ['Nächster', chooseNext], back: ['Zurück', () => jump(-4)], fwd: ['Vor', () => jump(4)], loop: ['Schleife', toggleLoop],
+  drums: ['Schlagzeug', () => cutChannel('drums')], bass: ['Bass', () => cutChannel('bass')], melody: ['Melodie', () => cutChannel('melody')],
+};
+const PADS = { groove: 'X', break: 'C', build: 'V', drop: 'N', kick: 'S', stutter: 'D', low: 'R', high: 'T', echo: 'Z', next: 'U', crash: 'F', impact: 'G', clap: 'H', siren: 'J', bell: 'K', firework: 'L' };
+const pads = Object.fromEntries(Object.entries(PADS).map(([id, key]) => {
+  const [name, down, up] = DO[id];
+  const b = document.createElement('button');
+  b.innerHTML = `<span>${name}</span><kbd>${key}</kbd>`;
+  const press = async () => { await boot(); b.classList.add('down'); down(); };
+  const release = () => { if (!b.classList.contains('down')) return; b.classList.remove('down'); up?.(); };
+  b.addEventListener('pointerdown', (e) => { if (!e.button) press(); });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, release);
+  b.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.repeat) press(); });
+  b.addEventListener('keyup', (e) => { if (e.key === 'Enter') release(); });
+  keymap.set(key.toLowerCase(), press);
+  keyup.set(key.toLowerCase(), release);
+  $('pads').append(b);
+  return [id, b];
+}));
 
 const toggle = async () => {
   await boot();
-  if (engine.st.playing) stop();
-  else await start(deck && !startedSynth ? 'set' : view.track);
+  if (engine.st.playing) return stop();
+  if (view.deck !== null) engine.st.resume = view.deck;
+  pendingBar = Math.floor(view.at);
+  await start(view.deck === null ? view.track : 'set');
 };
-let startedSynth = false;
 $('play').addEventListener('click', toggle);
-$('filter').addEventListener('input', (e) => engine?.filter(Math.abs(e.target.value) < 0.05 ? 0 : Number(e.target.value)));
-$('filter').addEventListener('dblclick', (e) => { e.target.value = 0; engine?.filter(0); });
-$('space').addEventListener('input', (e) => engine?.space(Number(e.target.value)));
-$('volume').addEventListener('input', (e) => engine?.volume(Number(e.target.value)));
-$('hardness').addEventListener('input', (e) => engine?.hardness(Number(e.target.value)));
-$('live').addEventListener('input', (e) => engine?.liveVolume(Number(e.target.value)));
+$('back').addEventListener('click', () => jump(-4));
+$('fwd').addEventListener('click', () => jump(4));
+$('loop').addEventListener('click', async () => { await boot(); toggleLoop(); });
+
+// The overview jumps to where it is clicked.
+let hover = null;
+const overAt = (e) => Math.min(0.999, Math.max(0, e.offsetX / $('overview').clientWidth));
+$('overview').addEventListener('pointermove', (e) => { hover = overAt(e); });
+$('overview').addEventListener('pointerleave', () => { hover = null; });
+$('overview').addEventListener('pointerdown', (e) => jump(Math.floor(overAt(e) * partsOf(current()).total) - Math.floor(position())));
+
 $('offset').addEventListener('input', (e) => { $('offset-out').textContent = `${e.target.value} ms`; });
+$('open').addEventListener('click', () => $('settings').showModal());
+$('close').addEventListener('click', () => $('settings').close());
 $('arm').addEventListener('change', async (e) => { await boot(); rehearsal = false; arm(e.target.checked ? nextMidnight() : null); });
-$('rehearse').addEventListener('click', async () => { await boot(); rehearsal = true; arm(Date.now() + 50000); });
+$('rehearse').addEventListener('click', async () => { $('settings').close(); await boot(); rehearsal = true; arm(Date.now() + 50000); });
 $('clockout').addEventListener('change', (e) => {
   if (e.target.checked) clockStartAsked = true;
   else if (clockRunning) { send([0xfc]); clockRunning = false; }
@@ -251,15 +302,16 @@ $('lead').innerHTML = `<option value="">Passend zum Track</option>${Object.entri
 
 const show = () => {
   const on = document.body.classList.toggle('show');
+  $('stage').hidden = !on;
   if (on) document.documentElement.requestFullscreen?.().catch(() => {});
   else if (document.fullscreenElement) document.exitFullscreen();
 };
 $('full').addEventListener('click', show);
-$('stage').addEventListener('click', () => { if (document.body.classList.contains('show')) show(); });
-document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) document.body.classList.remove('show'); });
+$('stage').addEventListener('click', show);
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) { document.body.classList.remove('show'); $('stage').hidden = true; } });
 
 addEventListener('keydown', async (e) => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'SELECT') return;
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'SELECT' || $('settings').open) return;
   if (e.key === ' ') { e.preventDefault(); if (e.target.tagName === 'BUTTON') e.target.blur(); return toggle(); }
   if (e.key === 'b') return show();
   const fn = keymap.get(e.key.toLowerCase());
@@ -270,14 +322,17 @@ addEventListener('keydown', async (e) => {
 addEventListener('keyup', (e) => { if (e.key === ' ') e.preventDefault(); if (engine) keyup.get(e.key.toLowerCase())?.(); });
 addEventListener('blur', () => { if (engine) for (const fn of keyup.values()) fn(); });
 
-// Playing along
+// The Yamaha: three octaves control the app, the two above them play along.
+const PLAY_FROM = 72;
 const CONTROL = {
-  36: ['Pause', () => chooseSection('break')], 38: ['Aufbau', () => chooseSection('build')], 40: ['Drop', () => chooseSection('drop')],
-  41: ['Groove', () => chooseSection('groove')], 43: ['Nächster', () => chooseTrack((view.track + 1) % NEW_YEAR)],
-  45: ['Kick weg', () => engine.holdKick(true), () => engine.holdKick(false)], 47: ['Stottern', () => engine.stutter(true), () => engine.stutter(false)],
-  37: ['Crash', () => engine.hit('crash')], 39: ['Einschlag', () => engine.hit('impact')], 42: ['Clap', () => engine.hit('clap')],
-  44: ['Sirene', () => engine.hit('siren')], 46: ['Feuerwerk', () => engine.hit('firework')],
+  36: DO.break, 38: DO.build, 40: DO.drop, 41: DO.groove, 43: DO.next, 45: DO.kick, 47: DO.stutter,
+  37: DO.crash, 39: DO.impact, 42: DO.clap, 44: DO.siren, 46: DO.firework,
+  48: DO.back, 50: DO.fwd, 52: DO.loop, 53: DO.drums, 55: DO.bass, 57: DO.melody, 59: DO.echo,
+  49: DO.bell, 54: DO.low, 56: DO.high,
 };
+// The third octave starts the first tracks of the list.
+for (let m = 60; m < PLAY_FROM; m++) CONTROL[m] = [null, () => rows[m - 60] && choose(rows[m - 60])];
+const controls = (m) => $('control').checked && m < PLAY_FROM;
 
 const snap = (m) => {
   if (!$('snap').checked) return m;
@@ -289,14 +344,14 @@ const snap = (m) => {
 const noteOn = async (m, vel) => {
   if (!engine) await boot();
   keyEls.get(m)?.classList.add('down');
-  if ($('control').checked && m < 48) return CONTROL[m]?.[1]();
+  if (controls(m)) return CONTROL[m]?.[1]();
   held.get(m)?.stop(ctx.currentTime);
   const sound = $('lead').value || current().lead;
   held.set(m, engine.note(sound, snap(m), 0.35 + 0.65 * vel, bend));
 };
 const noteOff = (m) => {
   keyEls.get(m)?.classList.remove('down');
-  if ($('control').checked && m < 48) return engine && CONTROL[m]?.[2]?.();
+  if (controls(m)) return engine && CONTROL[m]?.[2]?.();
   if (sustain) return sustained.add(m);
   held.get(m)?.stop(ctx.currentTime);
   held.delete(m);
@@ -313,12 +368,10 @@ const onMidi = ({ data: [status, a, b] }) => {
     if (!sustain) { for (const m of sustained) noteOff(m); sustained.clear(); }
   } else if (kind === 0xb0 && a === 74 && engine) {
     const x = Math.abs(b - 64) < 4 ? 0 : (b - 64) / 63;
-    $('filter').value = x;
-    engine.filter(x);
+    setFader('filter', x);
   } else if (kind === 0xb0 && a === 71 && engine) {
     const x = Math.max(0, (b - 68) / 59);
-    $('space').value = x;
-    engine.space(x);
+    setFader('space', x);
   }
 };
 
@@ -343,7 +396,7 @@ const connectMidi = async () => {
     const fresh = output && output !== midi.out;
     midi = { in: input, out: output };
     if (fresh && $('local').checked) send([0xb0, 122, 0]);
-    $('midi').textContent = input ? `Verbunden: ${input.name}` : 'Nicht verbunden. Bitte per USB anstecken und einschalten.';
+    $('midi').textContent = input ? `${input.name} verbunden` : 'Kein Yamaha per USB gefunden';
     $('midi').className = input ? 'ok' : '';
   };
   access.onstatechange = scan;
@@ -365,7 +418,7 @@ const buildKeys = () => {
       el.style.left = `${(100 / white) * (n - 0.31)}%`;
     }
     el.addEventListener('pointerdown', (e) => { el.releasePointerCapture?.(e.pointerId); noteOn(m, 0.75); });
-    el.addEventListener('pointerenter', (e) => { if (e.buttons && !($('control').checked && m < 48)) noteOn(m, 0.75); });
+    el.addEventListener('pointerenter', (e) => { if (e.buttons && !controls(m)) noteOn(m, 0.75); });
     for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) el.addEventListener(ev, () => el.classList.contains('down') && noteOff(m));
     keyEls.set(m, el);
     $('keys').append(el);
@@ -373,59 +426,120 @@ const buildKeys = () => {
 };
 const labelKeys = () => {
   const T = current();
-  const ctl = $('control').checked;
   for (const [m, el] of keyEls) {
-    const c = ctl && m < 48;
+    const c = controls(m);
+    const name = CONTROL[m]?.[0] ?? (m >= 60 && rows[m - 60] ? String(m - 59) : '');
     el.classList.toggle('ctl', c);
     el.classList.toggle('fit', !c && T.scale.includes((m - T.root + 120) % 12));
-    el.innerHTML = c ? `<span class="label">${CONTROL[m][0]}</span>` : NOTE_NAMES[m % 12];
+    el.innerHTML = !c ? NOTE_NAMES[m % 12] : /^\d*$/.test(name) ? name : `<span class="label">${name}</span>`;
   }
 };
 $('control').addEventListener('change', labelKeys);
 
 // Display
 const set = (el, cls, on) => el.classList.toggle(cls, on);
+const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
 let shownTrack = null;
 const two = (x) => String(x).padStart(2, '0');
+let heardNow = 0;
+// The bar now heard, with its fraction
+const position = () => {
+  if (!view.playing) return view.at;
+  return view.at + Math.min(1, view.s / 16 + Math.max(0, Math.min(1 / 16, (heardNow - view.t) / view.long)));
+};
+const samples = new Float32Array(1024);
+const loudness = (analyser) => {
+  analyser.getFloatTimeDomainData(samples);
+  let top = 0;
+  for (const x of samples) top = Math.max(top, Math.abs(x));
+  return top;
+};
+const drawMeter = (f, x) => {
+  f.shown = Math.max(x, (f.shown ?? 0) * 0.9);
+  const c = f.meter.getContext('2d');
+  const h = f.meter.height;
+  c.clearRect(0, 0, 1, h);
+  const lit = Math.round(Math.min(1, f.shown) * h);
+  c.fillStyle = '#a19d90';
+  c.fillRect(0, 0, 1, h);
+  c.fillStyle = '#1c1b18';
+  c.fillRect(0, h - lit, 1, lit);
+  if (lit > h * 0.9) { c.fillStyle = '#e8501e'; c.fillRect(0, h - lit, 1, lit - h * 0.9); }
+};
 
 const frame = () => {
   requestAnimationFrame(frame);
-  const now = ctx ? heard().contextTime + (performance.now() - heard().performanceTime) / 1000 : 0;
-  while (queue.length && queue[0].t <= now) {
+  const now = performance.now();
+  heardNow = ctx ? heard().contextTime + (now - heard().performanceTime) / 1000 : 0;
+  while (queue.length && queue[0].t <= heardNow) {
     const e = queue.shift();
-    if (e.kind === 'step') Object.assign(view, { track: e.s.track, section: e.s.section, deck: e.s.deck, bar: e.s.bar, s: e.s.s, bars: e.s.bars, bpm: e.s.bpm });
-    if (e.kind === 'kick') view.kick = performance.now();
+    if (e.kind === 'step') {
+      const { s } = e;
+      Object.assign(view, { track: s.track, section: s.section, deck: s.deck, bar: s.bar, s: s.s, bars: s.bars, bpm: s.bpm, long: s.long, t: e.t });
+      if (s.deck !== null) view.at = s.at;
+      else {
+        const { parts } = partsOf(TRACKS[s.track]);
+        const part = parts[s.journey];
+        view.at = part?.id === s.section ? part.from + Math.min(s.bar, part.to - part.from - 1) : 0;
+      }
+    }
+    if (e.kind === 'kick') view.kick = now;
     if (e.kind === 'count') view.count = e.value;
-    if (e.kind === 'midnight') { view.count = null; view.party = performance.now(); }
+    if (e.kind === 'midnight') { view.count = null; view.party = now; }
   }
   queue.sort((a, b) => a.t - b.t);
   const T = current();
   if (shownTrack !== T) {
     shownTrack = T;
-    document.documentElement.style.setProperty('--c', T.color);
     labelKeys();
+    const row = rows[chosen()];
+    row?.el.scrollIntoView({ block: 'nearest' });
   }
   const st = engine?.st;
-  $('play').textContent = view.playing ? 'Stopp' : 'Start';
-  $('now-track').textContent = T.name;
-  $('now-section').textContent = view.playing ? `${SECTIONS[view.section]?.name ?? 'Countdown'}, Takt ${view.bar + 1} von ${view.bars}` : 'Bereit';
-  $('bpm').textContent = Math.round(view.bpm);
-  $('key').textContent = T.key;
-  $('progress').style.width = view.playing ? `${Math.min(100, ((view.bar + view.s / 16) / view.bars) * 100)}%` : '0';
+  put('play', view.playing ? 'Stopp' : 'Start');
+  put('now-track', T.name);
+  put('now-artist', view.deck === null ? '' : T.artist);
+  put('now-section', view.playing ? (SECTIONS[view.section]?.name ?? 'Countdown') : 'Bereit');
+  put('now-bar', view.playing ? `${view.bar + 1}/${view.bars}` : '');
+  put('bpm', String(Math.round(view.playing || view.deck === null ? (view.playing ? view.bpm : T.bpm) : 240 / (T.bars[1] - T.bars[0]))));
+  put('key', T.key);
   const left = Math.max(0, Math.ceil(((target ?? nextMidnight()) - Date.now()) / 1000));
-  $('clock').textContent = `${Math.floor(left / 3600)}:${two(Math.floor(left / 60) % 60)}:${two(left % 60)}`;
-  $('clock-label').textContent = rehearsal ? 'Probelauf' : $('arm').checked ? 'bis Mitternacht, Countdown an' : 'bis Mitternacht, Countdown aus';
-  trackButtons.forEach((b, i) => { set(b, 'on', view.playing && view.deck === null && view.track === i); set(b, 'next', st?.queueTrack === i); });
-  deckButtons.forEach((b, i) => { set(b, 'on', view.playing && view.deck === i); set(b, 'next', st?.queueDeck === i); });
-  STEMS.forEach((x, i) => stemButtons[i] && set(stemButtons[i], 'off', deck.mutes[x.id]));
-  $('stems').hidden = view.deck === null;
-  $('mutes').hidden = view.deck !== null;
-  for (const [id, b] of Object.entries(sectionButtons)) { set(b, 'on', view.playing && view.section === id); set(b, 'next', st?.queueSection === id); b.disabled = view.deck !== null && !T.parts.some(([p]) => p === id); }
-  set(autoButton, 'on', st ? st.auto : true);
-  LAYERS.forEach((l, i) => set(muteButtons[i], 'off', Boolean(engine?.mutes[l.id])));
-  drawStage($('stage'), view, engine?.analyser, document.body.classList.contains('show'), target, T);
+  put('clock', `${Math.floor(left / 3600)}:${two(Math.floor(left / 60) % 60)}:${two(left % 60)}`);
+  put('clock-label', rehearsal ? 'Probe' : $('arm').checked ? 'bis Mitternacht' : 'Countdown aus');
+  rows.forEach((r) => {
+    set(r.el, 'on', r.set ? view.deck === r.i : view.deck === null && view.track === r.i);
+    set(r.el, 'next', r.set ? st?.queueDeck === r.i : st?.queueTrack === r.i);
+  });
+  for (const id of ['groove', 'break', 'build', 'drop']) {
+    set(pads[id], 'lit', view.playing && view.section === id);
+    set(pads[id], 'ask', st?.queueSection === id);
+    pads[id].disabled = view.deck !== null && !T.parts.some(([p]) => p === id);
+  }
+  set($('loop'), 'lit', st ? !st.auto : false);
+  const levels = {};
+  if (engine) {
+    for (const [id, m] of Object.entries(engine.meters)) drawMeter(fader[id], (levels[id] = loudness(m)));
+    drawMeter(fader.volume, loudness(engine.analyser));
+  }
+  for (const f of FADERS) if (f.key) set(f.button, 'lit', Number(f.el.value) > 0);
+  if (document.body.classList.contains('show')) drawStage($('stage'), view, engine?.analyser, true, target, T);
+  else {
+    if (view.playing) remember(now, levels);
+    const at = position();
+    const wave = view.deck === null ? null : peaks[view.deck];
+    const shown = { drums: Number(fader.drums.el.value), bass: Number(fader.bass.el.value), melody: Number(fader.melody.el.value) };
+    drawWave($('wave'), T, at, wave, shown, view.playing, now, view.long * 1000);
+    drawOverview($('overview'), T, at, wave, hover);
+  }
 };
 
+const manifest = await fetch('set/index.json').catch(() => null);
+if (manifest?.ok) {
+  recordings = (await manifest.json()).tracks;
+  view.deck = 0;
+  recordings.forEach(async (t, i) => { peaks[i] = new Uint8Array(await (await fetch(`set/${t.file}.peaks`)).arrayBuffer()); });
+}
+buildList();
 buildKeys();
 labelKeys();
 connectMidi();

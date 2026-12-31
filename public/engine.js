@@ -32,6 +32,8 @@ const rowCache = new Map();
 const notes = (row) => rowCache.get(row) ?? rowCache.set(row, parseRow(row)).get(row);
 const at = (list, i) => list[i % list.length];
 
+export const CHANNEL = { kick: 'drums', hats: 'drums', perc: 'drums', brk: 'drums', bass: 'bass', seq: 'melody', stab: 'melody', pad: 'melody' };
+
 export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) => {
   const sr = ctx.sampleRate;
   const gain = (v, dest) => {
@@ -118,6 +120,14 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   const live = gain(1);
   live.connect(autoHP); // past `pre`, so you can play while the sequencer is stopped
   const fx = gain(1, pre);
+  // One meter per channel of the mixer, for the synths and the recordings alike.
+  const meters = Object.fromEntries(['drums', 'bass', 'melody', 'live'].map((id) => {
+    const m = ctx.createAnalyser();
+    m.fftSize = 1024;
+    return [id, m];
+  }));
+  for (const { id } of LAYERS) layers[id].connect(meters[CHANNEL[id]]);
+  live.connect(meters.live);
   const deckOut = gain(1, autoHP); // recordings are already mastered, so they skip `pre`
   deckOut.connect(throwSend);
   const voice = gain(1.3, pre);
@@ -342,7 +352,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   const st = {
     playing: false, track: 0, section: 'intro', step: 0, bpm: 138, target: 138, next: 0, auto: true, journey: 0,
     bars: 0, queueSection: null, queueTrack: null, midnight: null, phase: null, pass: 0,
-    deck: null, queueDeck: null, resume: 0, // a recording that plays instead of the synths
+    deck: null, queueDeck: null, resume: 0, seek: null, // a recording that plays instead of the synths
   };
   const user = { filter: 0, space: 0 };
   let rand = dsp.rng(2027);
@@ -567,7 +577,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     if (st.section === 'countdown') countdown(bar, s, t);
     if (st.section === 'drop' && bar && bar % 8 === 0 && s === 0) play(kit.crash, t, 0.22, fx);
     tonal(T, st.section, bar, s, t, d6);
-    onStep(t, { ...st, bar, s, deck: null });
+    onStep(t, { ...st, bar, s, deck: null, at: bar, long: 240 / st.bpm });
   };
 
   let set = null;
@@ -633,6 +643,31 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
       throwSend.gain.setTargetAtTime(0.6, t + length / 2, 0.02);
       throwSend.gain.setTargetAtTime(user.space * 0.9, t + length, 0.01);
     }
+  };
+
+  // Moves to another place without leaving the beat: `st.seek` holds how many bars forward or back.
+  const seek = (t) => {
+    const by = st.seek;
+    st.seek = null;
+    if (st.deck) {
+      const { deck } = st;
+      deck.bar = clamp(deck.bar + by, 0, set.barCount(deck.i) - 1);
+      deck.loop = deck.bar;
+      set.play(deck.i, deck.bar, t, st.step / 16);
+      return;
+    }
+    const s = st.step % 16;
+    let bar = (st.step >> 4) + by;
+    let j = st.journey;
+    while (bar < 0 && j > 0) bar += SECTIONS[JOURNEY[--j]].bars;
+    while (j < JOURNEY.length - 1 && bar >= SECTIONS[JOURNEY[j]].bars) bar -= SECTIONS[JOURNEY[j++]].bars;
+    bar = clamp(bar, 0, SECTIONS[JOURNEY[j]].bars - 1);
+    if (j !== st.journey || JOURNEY[j] === 'build') {
+      st.journey = j;
+      enter(JOURNEY[j], t);
+      if (JOURNEY[j] === 'build') bar = 0; // its rising noise needs the whole length
+    }
+    st.step = bar * 16 + s;
   };
 
   // Decides at each bar line what comes next.
@@ -729,6 +764,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
         midnightHit(m);
       } else if (!st.phase && st.step % 16 === 0 && st.step > 0) barLine(st.next);
       else if (st.phase === 'wait' && st.step % 16 === 0) barLine(st.next);
+      if (st.seek !== null) st.phase ? (st.seek = null) : seek(st.next);
       if (st.deck) {
         const { i, bar } = st.deck;
         const length = set.barLength(i, bar);
@@ -740,7 +776,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
           setSpace(st.next);
         }
         if (st.step % 4 === 0) onHit(st.next, 'kick');
-        onStep(st.next, { ...st, section: part, bar: bar - from, bars: Math.min(set.barCount(i), ...end) - from, s: st.step % 16, deck: i });
+        onStep(st.next, { ...st, section: part, bar: bar - from, bars: Math.min(set.barCount(i), ...end) - from, s: st.step % 16, deck: i, at: bar, long: length });
         st.next += length / 16;
         st.step += 1;
         continue;
@@ -770,12 +806,13 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   let holdKick = false;
   let hardness = 1;
   const mutes = Object.fromEntries(LAYERS.map((l) => [l.id, false]));
+  const levels = { drums: 1, bass: 1, melody: 1 };
   const applyMutes = () => {
-    for (const { id } of LAYERS) layers[id].gain.setTargetAtTime(mutes[id] || (holdKick && (id === 'kick' || id === 'bass')) ? 0 : TRIM[id] * (['kick', 'perc', 'brk', 'hats'].includes(id) ? 0.4 + 0.6 * hardness : 1), ctx.currentTime, 0.008);
+    for (const { id } of LAYERS) layers[id].gain.setTargetAtTime(mutes[id] || (holdKick && (id === 'kick' || id === 'bass')) ? 0 : levels[CHANNEL[id]] * TRIM[id] * (['kick', 'perc', 'brk', 'hats'].includes(id) ? 0.4 + 0.6 * hardness : 1), ctx.currentTime, 0.008);
   };
 
   return {
-    st, user, mutes, words, analyser, live, tick,
+    st, user, mutes, words, analyser, meters, live, tick,
     start(t) {
       setTrack(st.track, t);
       st.bpm = st.target;
@@ -801,7 +838,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
       autoHP.frequency.setTargetAtTime(10, t, 0.05);
     },
     attachSet(tracks) {
-      set = createSet(ctx, deckOut, tracks);
+      set = createSet(ctx, deckOut, tracks, meters);
       return set;
     },
     startDeck(i, t) {
@@ -817,6 +854,16 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     },
     section(name) {
       st.queueSection = name;
+    },
+    // Jumps by whole bars at the next sixteenth.
+    seek(bars) {
+      st.seek = (st.seek ?? 0) + bars;
+    },
+    // Level of a mixer channel, 0 to 1.
+    level(id, x) {
+      levels[id] = x;
+      set?.level(id, x);
+      applyMutes();
     },
     track(i) {
       st.queueDeck = null;

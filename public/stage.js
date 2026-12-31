@@ -51,7 +51,7 @@ export const drawStage = (canvas, view, analyser, full, target, current) => {
   const text = (s, size, y, alpha = 1, fill = '#f1efe8') => {
     c.globalAlpha = alpha;
     c.fillStyle = fill;
-    c.font = `700 ${size * h}px Inter, 'Adwaita Sans', system-ui, sans-serif`;
+    c.font = `700 ${size * h}px 'TeX Gyre Heros', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillText(s, w / 2, y * h);
