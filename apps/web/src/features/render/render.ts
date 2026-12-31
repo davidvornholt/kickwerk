@@ -77,10 +77,7 @@ const startRecording = async (
   await Promise.all(wanted.map(engine.load));
   engine.st.auto = query.get('auto') !== '0';
   engine.st.chain = query.get('chain') !== '0';
-  engine.startDeck(first, START);
-  if (query.has('at')) {
-    engine.seek(numberIn(query, 'at', 0));
-  }
+  engine.startDeck(first, START, numberIn(query, 'at', 0));
   if (query.has('section')) {
     engine.choosePart(query.get('section') as Part);
   }

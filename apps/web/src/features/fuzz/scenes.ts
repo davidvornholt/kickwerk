@@ -11,8 +11,9 @@ const PAUSES = 4;
 type Stage = {
   readonly engine: Engine;
   readonly hits: Array<HitKind>;
-  // Plays on for some seconds, or until something has happened.
-  readonly run: (seconds: number, until?: () => boolean) => Promise<void>;
+  // Plays on for some seconds, or until something has happened. Returns whether
+  // it has.
+  readonly run: (seconds: number, until?: () => boolean) => Promise<boolean>;
 };
 
 type Scene = {
@@ -31,8 +32,7 @@ const SCENES: ReadonlyArray<Scene> = [
       engine.seek(40);
       await run(1);
       engine.finish();
-      await run(30, () => (engine.barsLeft() ?? 9) < 5);
-      const isEnding = (engine.barsLeft() ?? 9) < 5;
+      const isEnding = await run(30, () => (engine.barsLeft() ?? 9) < 5);
       engine.seek(4);
       await run(30);
       return isEnding && engine.st.playing && Number.isFinite(engine.st.next);
@@ -43,8 +43,7 @@ const SCENES: ReadonlyArray<Scene> = [
     first: 0,
     play: async ({ engine, run }) => {
       engine.chooseRecording(3);
-      await run(4, () => engine.st.mix !== null);
-      const isMixing = engine.st.mix !== null;
+      const isMixing = await run(4, () => engine.st.mix !== null);
       engine.cancel();
       await run(4);
       return isMixing && !engine.st.mix && engine.isReady(1);
@@ -55,11 +54,10 @@ const SCENES: ReadonlyArray<Scene> = [
     first: 0,
     play: async ({ engine, run }) => {
       engine.chooseRecording(4);
-      await run(40, () => engine.st.section === 'mix');
-      const isMixing = engine.st.section === 'mix';
+      const isMixing = await run(40, () => engine.st.section === 'mix');
       engine.chooseRecording(2);
-      await run(40, () => engine.st.deck?.i === 2);
-      return isMixing && engine.st.deck?.i === 2;
+      const isThere = await run(40, () => engine.st.deck?.i === 2);
+      return isMixing && isThere;
     },
   },
   {
@@ -89,8 +87,7 @@ const SCENES: ReadonlyArray<Scene> = [
     first: null,
     play: async ({ engine, run }) => {
       engine.chooseTrack(3);
-      await run(4, () => engine.st.mix !== null);
-      const isMixing = engine.st.mix !== null;
+      const isMixing = await run(4, () => engine.st.mix !== null);
       engine.finish();
       engine.hurry();
       await run(2.5);
@@ -102,8 +99,7 @@ const SCENES: ReadonlyArray<Scene> = [
     first: null,
     play: async ({ engine, hits, run }) => {
       engine.armMidnight(40);
-      await run(60, () => hits.includes('count'));
-      const isCounting = hits.includes('count');
+      const isCounting = await run(60, () => hits.includes('count'));
       engine.disarm();
       hits.length = 0;
       await run(12);
@@ -130,12 +126,11 @@ const SCENES: ReadonlyArray<Scene> = [
     play: async ({ engine, run }) => {
       const { st } = engine;
       engine.chooseTrack(3);
-      await run(10, () => st.mix?.n === 3);
+      const isMixing = await run(10, () => st.mix?.n === 3);
       engine.chooseTrack(5);
-      await run(30, () => st.track === 3 && !st.mix);
-      const isFirstThere = st.track === 3;
-      await run(30, () => st.track === 5);
-      return isFirstThere && st.track === 5;
+      const isFirstThere = await run(30, () => st.track === 3 && !st.mix);
+      const isSecondThere = await run(30, () => st.track === 5);
+      return isMixing && isFirstThere && isSecondThere;
     },
   },
   {
@@ -143,11 +138,11 @@ const SCENES: ReadonlyArray<Scene> = [
     first: null,
     play: async ({ engine, run }) => {
       engine.chooseTrack(3);
-      await run(10, () => engine.st.mix?.n === 3);
+      const isMixing = await run(10, () => engine.st.mix?.n === 3);
       engine.choosePart('drop');
       engine.hurry();
       await run(6);
-      return engine.st.track === 3 && engine.st.section === 'drop';
+      return isMixing && engine.st.track === 3 && engine.st.section === 'drop';
     },
   },
   {
@@ -219,6 +214,7 @@ const setUp = async (first: number | null): Promise<Stage> => {
       }
       now += TICK;
     }
+    return until();
   };
   return { engine, hits, run };
 };

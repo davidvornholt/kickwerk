@@ -42,14 +42,14 @@ const start = (core: Core, t: number) => {
   enter(core, st.section, t);
 };
 
-const startDeck = (core: Core, i: number, t: number) => {
+const startDeck = (core: Core, i: number, t: number, bar: number) => {
   const { mixer, st } = core;
   st.next = t;
   st.playing = true;
   st.run += 1;
   mixer.pre.gain.cancelScheduledValues(0);
   mixer.pre.gain.setTargetAtTime(0.8, t, 0.01);
-  enterDeck(core, i, t);
+  enterDeck(core, i, t, bar);
 };
 
 const stop = (core: Core) => {
@@ -207,7 +207,7 @@ const disarm = (core: Core) => {
 const createTransportControls = (core: Core) => ({
   tick: (until: number) => tick(core, until),
   start: (t: number) => start(core, t),
-  startDeck: (i: number, t: number) => startDeck(core, i, t),
+  startDeck: (i: number, t: number, bar = 0) => startDeck(core, i, t, bar),
   stop: () => stop(core),
   finish: () => finish(core),
   // Bars left of the ending, more than eight while it waits, or nothing

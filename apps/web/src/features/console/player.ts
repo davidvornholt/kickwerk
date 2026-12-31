@@ -42,14 +42,14 @@ const start = async ({ ctx, engine }: Sound, { recorded, i }: Choice) => {
       // Something else was chosen while it loaded.
       return;
     }
-    engine.startDeck(i, ctx.currentTime + START_DELAY);
+    engine.startDeck(i, ctx.currentTime + START_DELAY, pendingBar);
   } else {
     engine.start(ctx.currentTime + START_DELAY);
+    if (pendingBar) {
+      engine.seek(pendingBar);
+    }
   }
-  if (pendingBar) {
-    engine.seek(pendingBar);
-    pendingBar = 0;
-  }
+  pendingBar = 0;
   view.playing = true;
   askClockStart();
   // Only keeps the screen on, so it may fail.

@@ -19,6 +19,8 @@ let isRunning = false;
 let isStartAsked = false;
 // When the last message is due that was sent ahead
 let lastDue = 0;
+// When the last stop is due. A start has to come after it.
+let stopDue = 0;
 
 const send = (bytes: ReadonlyArray<number>, when?: number) => {
   try {
@@ -41,7 +43,8 @@ export const stopClock = () => {
     send([STOP]);
     // What was sent ahead can't be taken back and may hold a start.
     if (lastDue > performance.now()) {
-      send([STOP], lastDue + 1);
+      stopDue = lastDue + 1;
+      send([STOP], stopDue);
     }
   }
   isRunning = false;
@@ -50,6 +53,14 @@ export const stopClock = () => {
 
 export const connectOutput = (output: MIDIOutput | null, playing: boolean) => {
   const isFresh = output !== null && output !== port;
+  if (output !== port) {
+    // The device from before gets its own sound back.
+    stopClock();
+    if (inputOf('local').checked) {
+      setLocalSound(true);
+    }
+    stopDue = 0;
+  }
   port = output;
   if (isFresh && inputOf('local').checked) {
     setLocalSound(false);
@@ -74,7 +85,7 @@ export const sendClock = (ctx: AudioContext, t: number, step: StepReport) => {
   }
   const at = heard - Number(inputOf('offset').value);
   const tick = 60_000 / step.bpm / TICKS_PER_BEAT;
-  if (isStartAsked && step.sixteenth === 0) {
+  if (isStartAsked && step.sixteenth === 0 && at - 1 > stopDue) {
     isStartAsked = false;
     isRunning = true;
     send([START], at - 1);

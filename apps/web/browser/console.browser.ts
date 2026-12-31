@@ -99,6 +99,10 @@ test('follows the keys of the Yamaha', async ({ page }) => {
   await expect
     .poll(() => page.evaluate(() => globalThis.kickwerk?.engine.isHolding()))
     .toBe(true);
+  // The mouse passing over the key doesn't let go of it.
+  await page.locator('#keys .down').hover();
+  await page.mouse.move(0, 0);
+  await expect(page.locator('#keys .down')).toHaveText('Kick weg');
   await sendMidi(page, 0x80, 45, 0);
   await expect
     .poll(() => page.evaluate(() => globalThis.kickwerk?.engine.isHolding()))

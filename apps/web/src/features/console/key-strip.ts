@@ -22,13 +22,16 @@ type Handlers = {
   readonly release: (midi: number) => void;
 };
 
-export const isKeyDown = (midi: number) =>
-  Boolean(keys.get(midi)?.classList.contains('down'));
-
 export const showKey = (midi: number, isDown: boolean) =>
   keys.get(midi)?.classList.toggle('down', isDown);
 
 export const buildKeys = ({ press, release }: Handlers) => {
+  // The pointer lets go only of what it pressed, not of keys held on the Yamaha.
+  const touched = new Set<number>();
+  const touch = (midi: number) => {
+    touched.add(midi);
+    press(midi);
+  };
   for (let midi = LOWEST; midi <= HIGHEST; midi += 1) {
     const key = make('div');
     key.className = isWhite(midi) ? 'w' : 'k';
@@ -37,16 +40,16 @@ export const buildKeys = ({ press, release }: Handlers) => {
       if (key.hasPointerCapture(pointerId)) {
         key.releasePointerCapture(pointerId);
       }
-      press(midi);
+      touch(midi);
     });
     key.addEventListener('pointerenter', ({ buttons }) => {
       if (buttons && !isControl(midi)) {
-        press(midi);
+        touch(midi);
       }
     });
     for (const kind of RELEASES) {
       key.addEventListener(kind, () => {
-        if (isKeyDown(midi)) {
+        if (touched.delete(midi)) {
           release(midi);
         }
       });
