@@ -850,3 +850,9 @@ body.show #stage {
     grid-template-columns: 390px auto minmax(0, 1fr);
   }
 }
+/* Too small for the controls: everything shrinks alike. */
+@media (max-width: 1400px), (max-height: 760px) {
+  html {
+    zoom: 0.78;
+  }
+}

@@ -29,11 +29,11 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
       }),
     ).then((list) => {
       const buffers = Object.fromEntries(list);
-      loaded.set(i, buffers);
+      if (loaded.get(i) === job) loaded.set(i, buffers); // unless it isn't wanted any more
       return buffers;
     });
     loaded.set(i, job);
-    job.catch(() => loaded.delete(i));
+    job.catch(() => loaded.get(i) === job && loaded.delete(i));
     return job;
   };
 
@@ -45,9 +45,9 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
   // Drums and bass end on the beat; the melody overlaps, so that no jump cuts a note off.
   const release = (t, fade) => {
     for (const { id, src, g, gone } of sources) {
-      if (gone) continue;
       const f = fade ?? (id === 'melody' ? 0.35 : 0.008);
-      g.gain.setValueAtTime(1, t);
+      if (gone) g.gain.cancelAndHoldAtTime(t);
+      else g.gain.setValueAtTime(1, t);
       g.gain.linearRampToValueAtTime(0, t + f);
       src.stop(t + f + 0.01);
     }

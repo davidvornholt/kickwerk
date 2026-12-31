@@ -55,6 +55,13 @@ const send = (bytes, when) => {
 const onStep = (t, s) => {
   queue.push({ t, kind: 'step', s });
   if (!$('clockout').checked || !midi.out) return;
+  if (toPerf(t) < performance.now() - 30) {
+    // The page was blocked: instead of a burst of late ticks, the keyboard starts again at the next bar.
+    if (clockRunning) send([0xfc]);
+    clockRunning = false;
+    clockStartAsked = true;
+    return;
+  }
   const at = toPerf(t) - Number($('offset').value);
   const tick = 60000 / s.bpm / 24;
   if (clockStartAsked && s.s === 0) {
@@ -153,8 +160,8 @@ const pump = () => {
 
 const arm = (time) => {
   target = time;
-  if (!engine || time !== null) return;
-  engine.disarm();
+  if (!engine || (time !== null && !engine.st.phase)) return;
+  engine.disarm(); // also before another countdown replaces a running one
   view.count = null;
   for (const e of queue) if (e.kind === 'count') e.kind = 'gone';
 };
@@ -825,7 +832,10 @@ const showPlan = (st, T) => {
   for (const id of ['cancel', 'now']) $(id).disabled = !engine?.pending && !asked;
   // What comes next, chosen or by itself
   const at = Math.floor(view.at) + 1;
-  const row = rows.find((r) => (r.set ? r.i === (st?.queueDeck ?? mix?.deck) : r.i === (st?.queueTrack ?? mix?.track)));
+  const queued = rows.find((r) => r.i === (r.set ? st?.queueDeck : st?.queueTrack));
+  const mixed = mix && rows.find((r) => r.i === (r.set ? mix.deck : mix.track));
+  const row = queued ?? mixed;
+  const count = (n) => `${n} ${n === 1 ? 'Takt' : 'Takten'}`;
   const say = (label, name, artist, when) => {
     put('next-label', label);
     put('next-name', name);
@@ -834,28 +844,25 @@ const showPlan = (st, T) => {
   };
   const end = engine?.ending ?? null;
   if (asked) return say('Countdown abbrechen?', 'Stopp', '', 'Sofort beendet alles');
-  if (end !== null) return say('Gewählt', 'Schluss', '', end > 8 ? 'beginnt an der nächsten Phrase' : `in ${end} ${end === 1 ? 'Takt' : 'Takten'}`);
+  if (end !== null) return say('Gewählt', 'Schluss', '', end > 8 ? 'beginnt an der nächsten Phrase' : `in ${count(end)}`);
   if (row) {
     const t = row.set ? recordings[row.i] : TRACKS[row.i];
-    const left = mix ? 8 - mix.n : null;
-    return say(
-      mix ? 'Übergang zu' : 'Gewählt',
-      t.name,
-      row.set ? t.artist : '',
-      `${left === null ? 'beginnt am nächsten Takt' : `in ${left} ${left === 1 ? 'Takt' : 'Takten'}`}, ${T.key} zu ${t.key}`,
-    );
+    if (queued && mixed) return say('Danach gewählt', t.name, row.set ? t.artist : '', `nach ${mixed.cells[0]}`);
+    return say(mix ? 'Übergang zu' : 'Gewählt', t.name, row.set ? t.artist : '', `${mix ? `in ${count(8 - mix.n)}` : 'beginnt am nächsten Takt'}, ${T.key} zu ${t.key}`);
   }
   // Parts change over at a phrase of four bars or where the playing one ends.
   const wait = Math.min(4 - (view.bar % 4), view.bars - view.bar);
   if (st?.queueSection) return say('Gewählt', SECTIONS[st.queueSection].name, '', st.now ? 'am nächsten Takt' : wait === 1 ? 'im nächsten Takt' : `in ${wait} Takten`);
   if (!view.playing) return say('Als Nächstes', '', '', '');
+  if (view.section === 'wait') return say('Danach', 'Countdown', '', `in ${count(Math.max(1, view.bars - view.bar))}`);
+  if (view.section === 'countdown') return say('Danach', 'Drop', '', `in ${count(16 - view.bar)}`);
   if (!st.auto) return say('Schleife', SECTIONS[view.section]?.name ?? '', '', 'Wiederholt sich, bis du wechselst');
   const { total, parts } = partsOf(T);
   const part = parts.find((p) => p.from >= at);
-  if (part) return say('Danach', SECTIONS[part.id].name, '', `in ${part.from + 1 - at} ${part.from + 1 - at === 1 ? 'Takt' : 'Takten'}`);
+  if (part) return say('Danach', SECTIONS[part.id].name, '', `in ${count(part.from + 1 - at)}`);
   const left = total + 1 - at;
-  if (st.chain) return say('Danach', nextRow().cells[0], '', `Track endet in ${left} ${left === 1 ? 'Takt' : 'Takten'}`);
-  return say('Danach', 'Von vorn', '', `Track endet in ${left} ${left === 1 ? 'Takt' : 'Takten'}`);
+  if (st.chain) return say('Danach', nextRow().cells[0], '', `Track endet in ${count(left)}`);
+  return say('Danach', 'Von vorn', '', `Track endet in ${count(left)}`);
 };
 
 const frame = () => {
@@ -877,7 +884,7 @@ const frame = () => {
       }
     }
     if (e.kind === 'kick') view.kick = now;
-    if (e.kind === 'end') {
+    if (e.kind === 'end' && e.value === engine.st.run) {
       ended();
       view.at = 0;
       break;
@@ -904,9 +911,9 @@ const frame = () => {
   put('play', view.playing ? 'Stopp' : 'Start');
   put('now-track', T.name);
   put('now-artist', view.deck === null ? '' : T.artist);
-  put('now-section', view.playing ? (view.section === 'mix' ? 'Übergang' : (SECTIONS[view.section]?.name ?? 'Countdown')) : 'Bereit');
+  put('now-section', view.playing ? (view.section === 'mix' ? 'Übergang' : view.section === 'wait' ? 'Vorlauf' : (SECTIONS[view.section]?.name ?? 'Countdown')) : 'Bereit');
   put('now-bar', view.playing ? `${view.bar + 1}/${view.bars}` : '');
-  put('pos', String(Math.floor(view.at) + 1));
+  put('pos', String(Math.max(1, Math.floor(view.at) + 1)));
   put('of', `/${partsOf(T).total}`);
   const tempo = view.playing ? view.bpm : view.deck === null ? T.bpm : 240 / (T.bars[1] - T.bars[0]);
   put('bpm', signed(tempo));
