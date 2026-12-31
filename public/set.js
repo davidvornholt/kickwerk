@@ -90,7 +90,7 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
     src.connect(low);
     low.connect(g);
     g.connect(gains.drums);
-    src.start(t, bars[0]);
+    src.start(t, bars[0] + Math.max(0, ctx.currentTime - t));
     src.onended = () => g.disconnect();
     let over = false;
     return {
@@ -128,7 +128,8 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
   const lead = (i) => ({ tempo: 960 / (tracks[i].lead.bars[8] - tracks[i].lead.bars[4]) });
 
   // `into` is how much of the bar has already passed, from 0 to 1.
-  const play = (i, bar, t, into = 0) => {
+  const play = (i, bar, due, into = 0) => {
+    const t = Math.max(due, ctx.currentTime); // when the page was blocked, it joins later in the bar
     release(t);
     const buffers = loaded.get(i);
     const { bars } = tracks[i];
@@ -146,7 +147,7 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
         low.connect(g);
       } else src.connect(g);
       g.connect(gains[id]);
-      src.start(t, bars[bar] + into * (bars[bar + 1] - bars[bar]));
+      src.start(t, bars[bar] + into * (bars[bar + 1] - bars[bar]) + t - due);
       src.onended = () => g.disconnect();
       sources.push({ id, src, g, low });
     }

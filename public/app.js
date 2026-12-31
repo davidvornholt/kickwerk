@@ -68,12 +68,16 @@ const onHit = (t, kind, value) => queue.push({ t, kind, value });
 
 let booting = null;
 const boot = () => {
-  if (ctx?.state === 'suspended') ctx.resume();
+  if (ctx && ctx.state !== 'running') ctx.resume();
   return (booting ??= firstBoot());
 };
 const firstBoot = async () => {
   const began = performance.now();
   ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
+  // When the sound device goes away for a moment, go on as soon as there is one again.
+  ctx.addEventListener('statechange', () => {
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  });
   engine = createEngine(ctx, { onStep, onHit });
   bend = ctx.createConstantSource();
   bend.offset.value = 0;
@@ -90,8 +94,11 @@ const firstBoot = async () => {
 
 const current = () => (view.deck === null ? TRACKS[view.track] : recordings[view.deck]);
 
+let starts = 0;
 /** @param {number | 'set'} track */
 const start = async (track = view.track) => {
+  starts += 1;
+  const mine = starts;
   if (track !== 'set') {
     engine.st.track = track;
     view.deck = null;
@@ -99,14 +106,17 @@ const start = async (track = view.track) => {
   engine.st.section = 'intro';
   engine.st.journey = 0;
   if (track === 'set') {
-    await deck.load(engine.st.resume);
-    engine.startDeck(engine.st.resume, ctx.currentTime + 0.08);
+    const i = engine.st.resume;
+    await deck.load(i);
+    if (mine !== starts) return; // something else was chosen while it loaded
+    engine.startDeck(i, ctx.currentTime + 0.08);
   } else engine.start(ctx.currentTime + 0.08);
   if (pendingBar) {
     engine.seek(pendingBar);
     pendingBar = 0;
   }
   view.playing = true;
+  clockStartAsked = $('clockout').checked;
   navigator.wakeLock?.request('screen').catch(() => {});
 };
 
@@ -121,13 +131,16 @@ const ended = () => {
 const pump = () => {
   if (target !== null) {
     if (Date.now() > target + 1000) {
+      // The sound stood still over midnight: the drop comes now, or not at all.
+      if (engine.st.phase) engine.armMidnight(ctx.currentTime);
+      else engine.disarm();
       target = rehearsal && $('arm').checked ? nextMidnight() : null;
       if (!rehearsal) $('arm').checked = false;
       rehearsal = false;
     } else {
       const when = toCtx(performance.now() + (target - Date.now()));
       // Once the drop is scheduled, its time must not be armed a second time.
-      if (!engine.st.phase && when - ctx.currentTime > 1) engine.armMidnight(when);
+      if (engine.st.phase || when - ctx.currentTime > 1) engine.armMidnight(when);
       if (!engine.st.playing && when - ctx.currentTime < 92 && when - ctx.currentTime > 33) {
         pendingBar = 0;
         start(NEW_YEAR);
@@ -135,14 +148,15 @@ const pump = () => {
     }
   }
   if (!engine.st.playing) return;
-  // After the computer was asleep or very busy, carry on from now instead of catching up.
-  if (engine.st.next < ctx.currentTime - 0.3 && !engine.st.phase) engine.st.next = ctx.currentTime + 0.05;
   engine.tick(ctx.currentTime + LOOKAHEAD);
 };
 
 const arm = (time) => {
   target = time;
-  if (engine && time === null) engine.disarm();
+  if (!engine || time !== null) return;
+  engine.disarm();
+  view.count = null;
+  for (const e of queue) if (e.kind === 'count') e.kind = 'gone';
 };
 
 // Controls
@@ -286,14 +300,16 @@ const buildList = () => {
   );
 };
 const chosen = () => rows.findIndex((r) => (r.set ? view.deck === r.i : view.deck === null && view.track === r.i));
-const chooseNext = () => {
-  let n = (chosen() + 1) % rows.length;
-  if (!rows[n].set && rows[n].i === NEW_YEAR) n = 0; // waits for midnight
-  choose(rows[n]);
+// The New Year track waits for midnight. After the last one the recordings go on where they were left.
+const nextRow = () => {
+  const n = chosen() + 1;
+  const over = n >= rows.length || (!rows[n].set && rows[n].i === NEW_YEAR);
+  return rows[over ? (engine?.st.resume ?? 0) : n];
 };
+const chooseNext = () => choose(nextRow());
 
 const chooseSection = (id) => {
-  if (engine.st.playing && partsOf(current()).parts.some((p) => p.id === id)) engine.section(id);
+  if (engine.st.playing && partsOf(current()).parts.some((p) => p.id === id)) engine.section(id, null, view.deck);
 };
 // The parts below the overview: they change over at the next phrase, or set the start while stopped.
 let partButtons = [];
@@ -310,7 +326,7 @@ const buildParts = () => {
     b.title = `${name}, ${p.to - p.from} Takte. Wechselt, sobald vier Takte voll sind. Noch einmal klicken nimmt es zurück.`;
     b.addEventListener('pointerdown', async () => {
       await boot();
-      if (engine.st.playing) engine.section(p.id, recorded ? p.from : n);
+      if (engine.st.playing) engine.section(p.id, recorded ? p.from : n, view.deck);
       else {
         view.at = p.from;
         pendingBar = p.from;
@@ -579,21 +595,40 @@ const snap = (m) => {
   return m;
 };
 
-const noteOn = async (m, vel) => {
-  if (!engine) await boot();
-  keyEls.get(m)?.classList.add('down');
-  put('touched', `Letzte Taste ${noteName(m)}, Anschlag ${Math.round(vel * 127)}`);
-  if (controls(m)) return CONTROL[m]?.[1]();
-  held.get(m)?.stop(ctx.currentTime);
-  // Hard and gentle touches end up close together, so nothing jumps out.
-  held.set(m, engine.note($('lead').value, snap(m), 0.5 + 0.35 * vel, bend));
-};
-const noteOff = (m) => {
-  keyEls.get(m)?.classList.remove('down');
-  if (controls(m)) return engine && CONTROL[m]?.[2]?.();
-  if (sustain) return sustained.add(m);
+const pressed = new Set();
+// Letting go does what fits the key as it was pressed, even when its role has changed since.
+const letGo = (m) => {
+  sustained.delete(m);
   held.get(m)?.stop(ctx.currentTime);
   held.delete(m);
+};
+const noteOn = async (m, vel) => {
+  pressed.add(m);
+  keyEls.get(m)?.classList.add('down');
+  put('touched', `Letzte Taste ${noteName(m)}, Anschlag ${Math.round(vel * 127)}`);
+  if (!engine) await boot();
+  letGo(m);
+  if (controls(m)) {
+    const [, down, up] = CONTROL[m] ?? [];
+    if (up) held.set(m, { stop: up, controls: true });
+    down?.();
+  } else {
+    // Hard and gentle touches end up close together, so nothing jumps out.
+    held.set(m, engine.note($('lead').value, snap(m), 0.5 + 0.35 * vel, bend));
+  }
+  if (!pressed.has(m)) noteOff(m); // released while the sound started up
+};
+const noteOff = (m) => {
+  pressed.delete(m);
+  keyEls.get(m)?.classList.remove('down');
+  if (sustain && held.has(m) && !held.get(m).controls) sustained.add(m);
+  else letGo(m);
+};
+// The keyboard is gone: nothing may stay pressed.
+const letAllGo = () => {
+  sustain = false;
+  for (const m of new Set([...pressed, ...held.keys()])) noteOff(m);
+  bend?.offset.setTargetAtTime(0, ctx.currentTime, 0.005);
 };
 
 const onMidi = ({ data: [status, a, b] }) => {
@@ -605,8 +640,7 @@ const onMidi = ({ data: [status, a, b] }) => {
   else if (kind === 0xb0 && a === 64) {
     sustain = b >= 64;
     if (!sustain) {
-      for (const m of sustained) noteOff(m);
-      sustained.clear();
+      for (const m of sustained) letGo(m);
     }
   } else if (kind === 0xb0 && a === 74 && engine) {
     const x = Math.abs(b - 64) < 4 ? 0 : (b - 64) / 63;
@@ -636,11 +670,15 @@ const connectMidi = async () => {
     };
     const input = pick(access.inputs);
     const output = pick(access.outputs);
-    if (midi.in && midi.in !== input) midi.in.onmidimessage = null;
+    if (midi.in && midi.in !== input) {
+      midi.in.onmidimessage = null;
+      letAllGo();
+    }
     if (input) input.onmidimessage = onMidi;
     const fresh = output && output !== midi.out;
     midi = { in: input, out: output };
     if (fresh && $('local').checked) send([0xb0, 122, 0]);
+    if (fresh && view.playing) clockStartAsked = $('clockout').checked;
     $('midi').textContent = input ? `${input.name} verbunden` : 'Kein Yamaha per USB gefunden';
     $('midi').className = input ? 'ok' : '';
   };
@@ -816,8 +854,7 @@ const showPlan = (st, T) => {
   const part = parts.find((p) => p.from >= at);
   if (part) return say('Danach', SECTIONS[part.id].name, '', `in ${part.from + 1 - at} ${part.from + 1 - at === 1 ? 'Takt' : 'Takten'}`);
   const left = total + 1 - at;
-  const next = rows[(chosen() + 1) % rows.length];
-  if (st.chain && next) return say('Danach', rows[chosen()]?.set || next.i !== NEW_YEAR ? next.cells[0] : rows[0].cells[0], '', `Track endet in ${left} ${left === 1 ? 'Takt' : 'Takten'}`);
+  if (st.chain) return say('Danach', nextRow().cells[0], '', `Track endet in ${left} ${left === 1 ? 'Takt' : 'Takten'}`);
   return say('Danach', 'Von vorn', '', `Track endet in ${left} ${left === 1 ? 'Takt' : 'Takten'}`);
 };
 

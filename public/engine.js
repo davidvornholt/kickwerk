@@ -765,7 +765,8 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     const s = ctx.createBufferSource();
     s.buffer = buf;
     s.playbackRate.value = rate;
-    const g = gain(vol);
+    // After the page was blocked, missed hits stay silent instead of sounding all at once.
+    const g = gain(t < ctx.currentTime - 0.04 ? 0 : vol);
     s.connect(g);
     let tail = g;
     if (pan) {
@@ -1055,7 +1056,9 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
   };
   // Holding starts on a beat. Letting go again before that leaves everything as it was.
   const holds = {};
+  const applied = {};
   const hold = (name, on, until, apply) => {
+    applied[name] = apply;
     const was = holds[name] ?? false;
     waiting.delete(name);
     if (was !== on)
@@ -1063,6 +1066,16 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
         holds[name] = on;
         apply(on, t);
       });
+  };
+  // Ends everything that is held, runs or waits.
+  const letGo = (t) => {
+    waiting.clear();
+    for (const fill of fills.values()) fill.end(t, true);
+    for (const name of Object.keys(holds)) {
+      if (!holds[name]) continue;
+      holds[name] = false;
+      applied[name](false, t);
+    }
   };
   let gated = false;
   const chop = ({ t, length }) => {
@@ -1123,6 +1136,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     deck: null,
     queueDeck: null,
     queuePart: null,
+    queueFrom: null, // the recording whose part was chosen
     resume: 0,
     seek: null,
     mix: null,
@@ -1197,7 +1211,6 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
 
   const setTrack = (i, t) => {
     st.track = i;
-    st.queuePart = null;
     for (const id of Object.keys(mutes)) mutes[id] = false;
     applyMutes();
     st.target = TRACKS[i].bpm;
@@ -1434,6 +1447,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     st.queueDeck = null;
     st.queueTrack = null;
     st.queueSection = null;
+    if (st.deck) st.resume = (st.deck.i + 1) % set.tracks.length;
     if (to.deck !== undefined) {
       st.mix.drums = set.drumsOnly(to.deck, t, (480 / st.bpm) * 0.95);
       set.keep(st.deck?.i, to.deck);
@@ -1526,15 +1540,18 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     set.play(i, bar, t);
     st.deck = { i, bar, loop: bar };
     st.section = 'deck';
-    st.queuePart = null;
     st.resume = i;
     if (st.queueDeck === i) st.queueDeck = null;
     st.step = 0;
     autoHP.frequency.cancelScheduledValues(t);
     autoHP.frequency.setTargetAtTime(10, t, 0.003);
     rumbleGain.gain.setTargetAtTime(0, t, 0.03);
-    const next = i + 1 < set.tracks.length ? i + 1 : 0;
-    set.keep(i, next);
+    stock(i);
+  };
+  // Keeps the playing recording, the one after it and a chosen one in memory.
+  const stock = (i) => {
+    const next = (i + 1) % set.tracks.length;
+    set.keep(i, next, st.queueDeck);
     set.load(next).catch(() => {});
   };
 
@@ -1556,7 +1573,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     st.queueSection = null;
     st.playing = false;
     st.section = 'groove';
-    waiting.clear();
+    letGo(t);
     autoHP.frequency.cancelScheduledValues(t);
     autoHP.frequency.setTargetAtTime(10, t, 0.003);
     rumbleGain.gain.setTargetAtTime(0, t, 0.03);
@@ -1574,6 +1591,9 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     if (ending > 0 && st.deck) st.deck.led = true; // its stems come back at the next bar
     ending = null;
   };
+
+  // The chosen part, unless another track has taken over since: then only its kind counts.
+  const wantedPart = () => (st.queueFrom === (st.deck?.i ?? null) ? st.queuePart : null);
 
   const deckBar = (t) => {
     const { deck, mix } = st;
@@ -1602,7 +1622,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       if (ending === 4) thin(t, 4, length);
     } else if (st.queueSection && (st.now || deck.led || phrase(bar))) {
       const to = st.queueSection;
-      const b = st.queuePart ?? set.find(deck.i, to, deck.bar);
+      const b = wantedPart() ?? set.find(deck.i, to, deck.bar);
       st.queueSection = null;
       st.now = false;
       deck.led = false;
@@ -1640,7 +1660,10 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     if (st.auto && st.chain && !mix && !st.queueSection && ending === null && bar === Math.max(0, count - MIX)) {
       const next = deck.i + 1;
       if (next >= set.tracks.length) startMix({ track: 0 }, t);
-      else if (!set.tracks[next].follows && set.ready(next)) startMix({ deck: next }, t);
+      else if (!set.tracks[next].follows) {
+        if (set.ready(next)) startMix({ deck: next }, t);
+        else set.load(next).catch(() => {});
+      }
     }
   };
 
@@ -1652,6 +1675,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       const { deck } = st;
       deck.bar = clamp(deck.bar + by, 0, set.barCount(deck.i) - 1);
       deck.loop = deck.bar;
+      deck.led = false;
       set.play(deck.i, deck.bar, t, st.step / 16);
       return;
     }
@@ -1676,7 +1700,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     if (track === 0) {
       st.pass += 1;
       if (set?.ready(st.resume)) return { deck: st.resume };
-    } else if (track >= 4) set?.load(st.resume).catch(() => {});
+    }
     return { track };
   };
 
@@ -1692,6 +1716,8 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
         rumbleGain.gain.setTargetAtTime(st.deck ? 0 : TRACKS[st.track].rumble * 0.5, t, 0.02);
         if (st.deck) {
           const { i, bar: from } = st.deck;
+          st.resume = i;
+          stock(i);
           deckBar(t);
           if (st.deck?.i === i && st.deck.bar === from + 1) set.play(i, from + 1, t);
           return;
@@ -1699,6 +1725,13 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       }
     }
     if (st.phase !== 'wait') {
+      if (ending !== null && st.now) {
+        st.now = false;
+        endMix(t);
+        return lastHit(t);
+      }
+      if (st.queueDeck !== null) set.load(st.queueDeck).catch(() => {}); // again, if it failed
+      if (st.chain && !st.deck && st.track >= TRACKS.length - 2) set?.load(st.resume).catch(() => {});
       const deckReady = st.queueDeck !== null && set?.ready(st.queueDeck);
       const skip = st.now && (deckReady || st.queueTrack !== null);
       if (skip) endMix(t);
@@ -1716,10 +1749,6 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
         if (mixBar(t)) st.now = false;
         else if (st.deck) deckBar(t);
         return;
-      }
-      if (ending !== null && st.now) {
-        st.now = false;
-        return lastHit(t);
       }
       if (st.deck && st.queueTrack === null) return deckBar(t);
     } else endMix(t);
@@ -1770,7 +1799,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     }
     if (st.queueSection && (st.now || bar % 4 === 0)) {
       st.now = false;
-      st.journey = st.queuePart ?? JOURNEY.indexOf(st.queueSection);
+      st.journey = wantedPart() ?? JOURNEY.indexOf(st.queueSection);
       enter(st.queueSection, t);
       st.queueSection = null;
       return;
@@ -1793,6 +1822,13 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     }
   };
 
+  // The sixteenth of the countdown, which lasts 32 seconds, that comes at or after st.next
+  const joinCount = () => {
+    const from = st.midnight - 32;
+    st.step = clamp(Math.ceil((st.next - from) * 8 - 1e-6), 0, 256);
+    st.next = from + st.step / 8;
+  };
+
   const tick = (until) => {
     while (st.playing && st.next < until) {
       const m = st.midnight;
@@ -1802,9 +1838,8 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       }
       if (st.phase === 'wait' && st.next >= m - 32 - 1e-6) {
         st.phase = 'count';
-        // When armed late, join the next eighth of a second. Never replay elapsed hits.
-        const skipped = clamp(Math.ceil((st.next - (m - 32)) * 8 - 1e-6), 0, 256);
-        st.next = m - 32 + skipped / 8;
+        joinCount(); // when armed late, elapsed hits stay out
+        const joined = st.step;
         endMix(st.next);
         if (st.deck) leaveDeck(st.next, 0.5);
         st.bpm = 120;
@@ -1813,19 +1848,20 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
         st.target = 120;
         setSpace(st.next);
         enter('countdown', st.next);
-        st.step = skipped;
+        st.step = joined;
       }
       if (st.phase === 'count' && st.step >= 256) {
         st.phase = null;
         st.midnight = null;
-        st.next = m;
+        const now = Math.max(m, ctx.currentTime + 0.02); // even after the page was blocked, the drop sounds
+        st.next = now;
         st.bpm = TRACKS[st.track].bpm;
         st.target = st.bpm;
         st.auto = true;
-        setSpace(m);
+        setSpace(now);
         st.journey = JOURNEY.lastIndexOf('drop');
-        enter('drop', m);
-        midnightHit(m);
+        enter('drop', now);
+        midnightHit(now);
       } else if (!st.phase && st.step % 16 === 0 && st.step > 0) barLine(st.next);
       else if (st.phase === 'wait' && st.step % 16 === 0) barLine(st.next);
       if (!st.playing) return;
@@ -1927,14 +1963,12 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       st.queueSection = null;
       st.queueTrack = null;
       st.queueDeck = null;
-      waiting.clear();
-      for (const [name, on] of Object.entries(holds)) if (on) this[name](false);
       if (st.deck) leaveDeck(ctx.currentTime, 0.1);
       if (['deck', 'mix'].includes(st.section)) st.section = 'groove';
       // Fade the ringing sounds out and open up again once they are over.
       const t = ctx.currentTime;
       grid.length = 0;
-      for (const fill of fills.values()) fill.end(t + 0.03, true);
+      letGo(t + 0.03);
       pre.gain.cancelScheduledValues(t);
       pre.gain.setTargetAtTime(0, t, 0.06);
       pre.gain.setTargetAtTime(0.8, t + 10, 0.1);
@@ -1962,12 +1996,13 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       st.queueDeck = i;
       await set.load(i);
     },
-    // `part` picks one of several: its first bar in a recording, its place in JOURNEY otherwise.
-    section(name, part = null) {
+    // `part` picks one of several: its first bar in recording number `from`, its place in JOURNEY otherwise.
+    section(name, part = null, from = null) {
       const again = st.queueSection === name && st.queuePart === part;
       dropEnding(ctx.currentTime);
       st.queueSection = again ? null : name;
       st.queuePart = again ? null : part;
+      st.queueFrom = from;
     },
     // Drops what was asked for. A transition can be taken back while the old track still plays.
     cancel() {
@@ -1988,6 +2023,8 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     },
     // Jumps by whole bars at the next sixteenth.
     seek(bars) {
+      if (st.mix || st.phase) return;
+      dropEnding(ctx.currentTime);
       st.seek = (st.seek ?? 0) + bars;
     },
     // Level of a mixer channel, 0 to 1.
@@ -2004,14 +2041,18 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       st.queueDeck = null;
       st.queueTrack = i;
     },
-    armMidnight(ctxTime) {
-      st.midnight = ctxTime;
+    // Also corrects the time during the countdown, when the audio clock has stood still.
+    armMidnight(time) {
+      if (st.phase && Math.abs(time - st.midnight) < 0.1) return;
+      st.midnight = time;
+      if (st.phase === 'count') joinCount();
     },
     disarm() {
       st.midnight = null;
       if (st.phase) {
         st.phase = null;
         st.queueSection = 'drop';
+        st.queuePart = null;
         st.target = TRACKS[st.track].bpm;
       }
     },
