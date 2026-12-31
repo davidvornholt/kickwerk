@@ -102,21 +102,21 @@ def cut(t):
     e = max(options, key=score)
     entry = e - a0
     first, points = e - 8, score(e)
-    if points < -24:
+    if points < -24 and "entry" not in t:
         # Nothing before the entry carries the transition, so steady drums from inside the track do.
         inside = np.array([level_of(mix["drums"], times, b) for b in range(len(times) - 1)])
         first = a0 + int(np.argmax([inside[b : b + 8].mean() - 1.5 * inside[b : b + 8].std() for b in range(min(z0 - a0, len(inside)) - 8)]))
-        entry = min((bar for bar, name in parts.items() if name in ("groove", "drop")), default=0) if "entry" not in t else entry
-    lead = [bars[b] - bars[first] + EDGE for b in range(first, first + 9)]
-    y = read("drums", bars[first] + shift - EDGE, bars[first + 8] + shift + 0.5) * t.get("gain", 1)
+        entry = min((bar for bar, name in parts.items() if name in ("groove", "drop")), default=0)
+    lead = [bars[b] - bars[first] + EDGE for b in range(first, first + 10)]
+    y = read("drums", bars[first] + shift - EDGE, bars[first + 9] + shift + 0.2) * t.get("gain", 1)
     # Alone, the drums should sound nearly as loud as the full track that follows.
     full = sum(mix.values())[int(times[entry] * sr) : int(times[min(entry + 8, len(times) - 1)] * sr)]
     rms = lambda v: 10 * np.log10((v**2).mean() + 1e-9)
-    boost = float(np.clip(rms(full) - rms(y) + 1, -2, 7))
+    boost = float(np.clip(rms(full) - rms(y) + 1, -2, 3))
     encode("lead", y * 10 ** (boost / 20))
     print(f"{t['name']}: entry {entry}, lead from {first - a0} ({points:.1f}), {boost:+.1f} dB, {len(times) - 1} bars, {times[-1]:.0f} s, {240 / np.median(np.diff(times)):.1f} bpm, {keep}")
     return {**{k: t[k] for k in ("file", "name", "artist", "color", "key", "root")}, "scale": SCALES[t["scale"]],
-            "bars": [round(float(b), 5) for b in times], "parts": keep, "entry": entry, "lead": {"bars": [round(float(b), 5) for b in lead]}, "from": where[0][0], "to": where[-1][1]}
+            "bars": [round(float(b), 5) for b in times], "parts": keep, "entry": entry, "lead": {"bars": [round(float(b), 5) for b in lead], "apart": first + 8 != a0 + entry}, "from": where[0][0], "to": where[-1][1]}
 
 
 with ThreadPoolExecutor(3) as pool:

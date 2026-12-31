@@ -59,7 +59,7 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
       if (echo) {
         const send = ctx.createGain();
         send.gain.setValueAtTime(0, t);
-        send.gain.linearRampToValueAtTime(0.7, t + fade * 0.7);
+        send.gain.linearRampToValueAtTime(0.35, t + fade * 0.7);
         s.src.connect(send);
         send.connect(echo);
       }
@@ -95,6 +95,16 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
       speed: (x, at) => src.playbackRate.setValueAtTime(x, at),
       // Seconds between two beats at the original speed, `n` beats after the start.
       beat: (n) => { const k = Math.min(n >> 2, bars.length - 2); return (bars[k + 1] - bars[k]) / 4; },
+      tail: tracks[i].lead.apart,
+      // When the lead comes from elsewhere in the track, it lingers a bar without its low end.
+      fadeInto(at, bar) {
+        over = true;
+        src.playbackRate.setValueAtTime((bars[9] - bars[8]) / bar, at);
+        low.frequency.setTargetAtTime(240, at, 0.005);
+        g.gain.setValueAtTime(0.6, at);
+        g.gain.linearRampToValueAtTime(0, at + bar);
+        src.stop(at + bar);
+      },
       open(at) {
         low.frequency.setTargetAtTime(10, at, 0.012);
         g.gain.cancelScheduledValues(at);
@@ -110,7 +120,7 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
       },
     };
   };
-  const lead = (i) => ({ tempo: 960 / (tracks[i].lead.bars.at(-1) - tracks[i].lead.bars.at(-5)) });
+  const lead = (i) => ({ tempo: 960 / (tracks[i].lead.bars[8] - tracks[i].lead.bars[4]) });
 
   // `into` is how much of the bar has already passed, from 0 to 1.
   const play = (i, bar, t, into = 0) => {

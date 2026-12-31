@@ -660,8 +660,9 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
       set.keep(st.deck?.i, to.deck);
     } else pre.gain.setTargetAtTime(0.6, t, 0.01);
   };
-  const endMix = (t) => {
-    st.mix?.drums?.end(t);
+  const endMix = (t, landed) => {
+    if (landed && st.mix.drums?.tail) st.mix.drums.fadeInto(t, set.barLength(st.mix.deck, set.tracks[st.mix.deck].entry));
+    else st.mix?.drums?.end(t);
     st.mix = null;
   };
   // Tempo at a beat of the transition
@@ -676,7 +677,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     const { n, over } = mix;
     const bar = 240 / st.bpm;
     if (n >= MIX) {
-      endMix(t);
+      endMix(t, n === MIX);
       if (mix.deck !== undefined) {
         play(kit.crash, t, 0.14, fx, { rev: 0.2 });
         enterDeck(mix.deck, t, set.tracks[mix.deck].entry);
@@ -686,6 +687,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
         st.bpm = st.target;
         st.journey = JOURNEY.indexOf('groove');
         enter('groove', t);
+        st.step = 4 * 16; // the drums have been playing its first bars already
       }
       return true;
     }
@@ -744,10 +746,9 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   const enterDeck = (i, t, bar = 0) => {
     set.play(i, bar, t);
     st.deck = { i, bar, loop: bar };
+    st.section = 'deck';
     st.resume = i;
-    st.queueDeck = null;
-    st.queueTrack = null;
-    st.queueSection = null;
+    if (st.queueDeck === i) st.queueDeck = null;
     st.step = 0;
     autoHP.frequency.cancelScheduledValues(t);
     autoHP.frequency.setTargetAtTime(10, t, 0.003);
@@ -848,8 +849,10 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     const bar = st.step >> 4;
     if (st.phase !== 'wait') {
       const deckReady = st.queueDeck !== null && set?.ready(st.queueDeck);
-      if (st.mix && st.now) st.mix.n = MIX;
-      else if (st.now && deckReady) {
+      const skip = st.now && (deckReady || st.queueTrack !== null);
+      if (skip) endMix(t);
+      else if (st.mix && st.now) st.mix.n = MIX + 1;
+      if (skip && deckReady) {
         st.now = false;
         return enterDeck(st.queueDeck, t, set.tracks[st.queueDeck].entry);
       }
@@ -869,8 +872,8 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     if (st.deck) {
       if (st.phase === 'wait') st.resume = (st.deck.i + 1) % set.tracks.length;
       leaveDeck(t, st.phase === 'wait' ? 2 : 0.02);
-      if (!st.phase) st.section = 'groove';
     }
+    if (!st.phase && ['deck', 'mix'].includes(st.section)) st.section = 'groove';
     if (st.phase === 'wait') {
       if (st.section !== 'wait') {
         setTrack(TRACKS.length - 1, t);
@@ -1026,6 +1029,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
       st.queueTrack = null;
       st.queueDeck = null;
       if (st.deck) leaveDeck(ctx.currentTime, 0.1);
+      if (['deck', 'mix'].includes(st.section)) st.section = 'groove';
       // Fade the ringing sounds out and open up again once they are over.
       const t = ctx.currentTime;
       pre.gain.cancelScheduledValues(t);
