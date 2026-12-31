@@ -21,7 +21,7 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
 
   const load = (i) => {
     if (loaded.has(i)) return Promise.resolve(loaded.get(i));
-    const job = Promise.all(STEMS.map(async (id) => {
+    const job = Promise.all([...STEMS, 'lead'].map(async (id) => {
       const r = await fetch(`set/${tracks[i].file}-${id}.opus`);
       if (!r.ok) throw new Error(`${tracks[i].file}-${id}: ${r.status}`);
       return [id, await ctx.decodeAudioData(await r.arrayBuffer())];
@@ -68,29 +68,49 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
       s.src.stop(t + fade + 0.01);
     }
   };
-  // The drums of track `i` on their own, for a transition. The caller sets their speed beat by beat.
-  const drumsOnly = (i, t) => {
+  // The drums lose their kick at once and the rest of them over `fade` seconds.
+  const thinOut = (t, fade) => {
+    for (const s of sources) if (s.id === 'drums' && !s.gone) s.low.frequency.setTargetAtTime(260, t, 0.012);
+    fadeOut('drums', t, fade);
+  };
+  // Eight bars of drums that lead into the entry of track `i`: first quiet and without the low end,
+  // until open() is called. The caller sets their speed beat by beat.
+  const drumsOnly = (i, t, fade) => {
+    const { bars } = tracks[i].lead;
     const src = ctx.createBufferSource();
-    src.buffer = loaded.get(i).drums;
+    src.buffer = loaded.get(i).lead;
+    const low = ctx.createBiquadFilter();
+    low.type = 'highpass';
+    low.frequency.value = 240;
     const g = ctx.createGain();
-    src.connect(g);
+    g.gain.setValueAtTime(0.15, t);
+    g.gain.linearRampToValueAtTime(0.9, t + fade);
+    src.connect(low);
+    low.connect(g);
     g.connect(gains.drums);
-    src.start(t, tracks[i].bars[tracks[i].beat]);
+    src.start(t, bars[0]);
     src.onended = () => g.disconnect();
     let over = false;
     return {
       speed: (x, at) => src.playbackRate.setValueAtTime(x, at),
       // Seconds between two beats at the original speed, `n` beats after the start.
-      beat: (n) => { const b = tracks[i].bars; const k = tracks[i].beat + (n >> 2); return (b[k + 1] - b[k]) / 4; },
+      beat: (n) => { const k = Math.min(n >> 2, bars.length - 2); return (bars[k + 1] - bars[k]) / 4; },
+      open(at) {
+        low.frequency.setTargetAtTime(10, at, 0.012);
+        g.gain.cancelScheduledValues(at);
+        g.gain.setValueAtTime(1, at);
+      },
       end(at, fade = 0.01) {
         if (over) return;
         over = true;
+        g.gain.cancelScheduledValues(at);
         g.gain.setValueAtTime(1, at);
         g.gain.linearRampToValueAtTime(0, at + fade);
         src.stop(at + fade + 0.01);
       },
     };
   };
+  const lead = (i) => ({ tempo: 960 / (tracks[i].lead.bars.at(-1) - tracks[i].lead.bars.at(-5)) });
 
   // `into` is how much of the bar has already passed, from 0 to 1.
   const play = (i, bar, t, into = 0) => {
@@ -103,11 +123,17 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
       const g = ctx.createGain();
       g.gain.setValueAtTime(0, t);
       g.gain.linearRampToValueAtTime(1, t + 0.004);
-      src.connect(g);
+      const low = ctx.createBiquadFilter();
+      if (id === 'drums') {
+        low.type = 'highpass';
+        low.frequency.value = 10;
+        src.connect(low);
+        low.connect(g);
+      } else src.connect(g);
       g.connect(gains[id]);
       src.start(t, bars[bar] + into * (bars[bar + 1] - bars[bar]));
       src.onended = () => g.disconnect();
-      sources.push({ id, src, g });
+      sources.push({ id, src, g, low });
     }
   };
 
@@ -116,7 +142,7 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
   };
 
   return {
-    tracks, load, keep, play, release, fadeOut, drumsOnly, LOOP,
+    tracks, load, keep, play, release, fadeOut, thinOut, drumsOnly, lead, LOOP,
     ready: (i) => loaded.has(i) && !(loaded.get(i) instanceof Promise),
     barCount: (i) => tracks[i].bars.length - 1,
     barLength: (i, bar) => tracks[i].bars[bar + 1] - tracks[i].bars[bar],

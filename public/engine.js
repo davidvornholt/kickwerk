@@ -308,7 +308,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     });
   };
 
-  const riser = (t, dur) => {
+  const riser = (t, dur, peak = 0.2) => {
     const s = ctx.createBufferSource();
     s.buffer = kit.noise;
     s.loop = true;
@@ -317,7 +317,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     bp.frequency.exponentialRampToValueAtTime(9000, t + dur);
     const g = gain(0, fx);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.2, t + dur - 0.03);
+    g.gain.exponentialRampToValueAtTime(peak, t + dur - 0.03);
     g.gain.linearRampToValueAtTime(0, t + dur);
     s.connect(bp);
     bp.connect(g);
@@ -381,7 +381,10 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   let rand = dsp.rng(2027);
 
   let drumTrack = null; // whose drums sound during a transition
+  let plain = false;
+  let topsOnly = false;
   const kickAt = (t, vol = 1, track = drumTrack ?? st.track) => {
+    if (topsOnly) return;
     play(kit.kicks[track], t, 0.82 * vol, layers.kick);
     play(kit.kicks[track], t, 0.5 * vol, rumbleConv);
     duck(t, 0.28, 60 / st.bpm);
@@ -452,7 +455,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   const drums = (T, sec, bar, s, t, d6) => {
     const inDrop = sec === 'drop';
     const lastBar = (bar % 8 === 7 && sec !== 'intro') || bar === st.bars - 1;
-    const fill = lastBar && !T.fills ? 1 + ((bar >> 3) + st.track + st.pass) % 4 : 0;
+    const fill = lastBar && !T.fills && !plain ? 1 + ((bar >> 3) + st.track + st.pass) % 4 : 0;
     const swing = s % 2 ? T.swing * d6 : 0;
     const human = () => 0.88 + rand() * 0.24;
     const cut = fill && s >= 8 && fill !== 3;
@@ -484,7 +487,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
         if (row[s] > '0') play(kit[name], t + swing, 0.34 * (row[s] / 9) * human(), layers.perc, { pan, rev: 0.1, dly: name === 'rim' ? 0.12 : 0.04, rate: name === 'tom' && s > 10 ? 1.25 : 1 });
       }
     }
-    if (lastBar && T.fills) {
+    if (lastBar && T.fills && !plain) {
       const [name, row] = at(T.fills, (bar >> 3) + st.journey);
       if (row[s] > '0') play(kit[name], t + swing, 0.36 * (row[s] / 9), layers.perc, { rate: 1.4 - (s - 8) * 0.075, rev: 0.25, dly: 0.17, pan: (s - 12) / 8 });
     }
@@ -495,7 +498,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     }
 
     // Breakbeat
-    if (T.brk && (sec === 'groove' || inDrop) && !(cut && fill !== 1)) {
+    if (T.brk && !topsOnly && (sec === 'groove' || inDrop) && !(cut && fill !== 1)) {
       const h = at(T.brk, bar)[s];
       const v = { K: ['bkick', 0.55], S: ['snare', 0.38], s: ['ghost', 0.22], h: ['hatC2', 0.22] }[h];
       if (v) play(kit[v[0]], t + swing, v[1] * human(), layers.brk, { rate: h === 'S' ? 1.05 : 1, rev: 0.06 });
@@ -515,7 +518,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     const cut = bar % 8 === 7 && s >= 12 && (inDrop || (sec === 'build' && T.bridge));
     const swung = t + (s % 2 ? T.swing * d6 : 0);
 
-    if (T.bass && on('bass') && st.mix?.n !== OVERLAP - 1 && !(sec === 'intro' && bar < 4) && !cut) {
+    if (T.bass && on('bass') && !(sec === 'intro' && bar < 4) && !cut) {
       const n = at(notes(at(T.bass.rows, bar)), s);
       if (n) {
         let m = T.root + T.bass.oct + n.n + (T.bass.follow ? harmony(T.stab, bar)[0] : 0);
@@ -623,7 +626,10 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     const bar = st.step >> 4;
     if (T.bridge?.order[st.section] && !st.mix) bridge(T, st.section, bar, s, t);
     const d6 = 60 / st.bpm / 4;
-    if (!st.mix && ['intro', 'groove', 'drop', 'outro'].includes(st.section)) drums(T, st.section, bar, s, t, d6);
+    if (['intro', 'groove', 'drop', 'outro'].includes(st.section)) {
+      if (!st.mix) drums(T, st.section, bar, s, t, d6);
+      else if (st.mix.n < SWAP * 2) mixDrums(st.track, st.section, bar, s, t, d6, st.mix.n >= SWAP);
+    }
     if (!st.mix && st.section === 'build') roll(T, bar, s, t, st.bars);
     if (st.section === 'countdown') countdown(bar, s, t);
     if (st.section === 'drop' && bar && bar % 8 === 0 && s === 0) play(kit.crash, t, 0.22, fx);
@@ -636,60 +642,70 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
 
   let set = null;
 
-  // Transitions work like a DJ's. For four bars the old track keeps playing over the new track's
-  // drums, which run at the old tempo. Then the drums are alone for four bars and slide to the new
-  // tempo, while the old melody dies away in an echo. No two melodies or tempos ever collide.
-  const OVERLAP = 4;
-  const ALONE = 4;
+  // Transitions take eight bars and work like a DJ's. First the new track's drums come in without
+  // their low end over the old track. After two bars the kicks change over and the old drums leave.
+  // The old melody goes last, into an echo. When the tempos differ, the new drums then slide to
+  // their own tempo alone, and they lead straight into the place where the new track enters.
+  const MIX = 8;
+  const SWAP = 2;
   const startMix = (to, t) => {
-    st.mix = { ...to, n: 0, beats: 0, from: null, drums: null };
+    const next = to.deck !== undefined ? set.lead(to.deck).tempo : TRACKS[to.track].bpm;
+    const apart = Math.abs(next / st.bpm - 1);
+    st.mix = { ...to, n: 0, beats: 0, from: st.bpm, next, over: apart < 0.012 ? MIX : apart < 0.035 ? 6 : 4, drums: null };
     st.queueDeck = null;
     st.queueTrack = null;
     st.queueSection = null;
-    if (st.deck) set.fadeOut('drums', t, 0.012);
     if (to.deck !== undefined) {
-      st.mix.drums = set.drumsOnly(to.deck, t);
-      rumbleGain.gain.setTargetAtTime(0, t, 0.02);
+      st.mix.drums = set.drumsOnly(to.deck, t, (480 / st.bpm) * 0.95);
       set.keep(st.deck?.i, to.deck);
-    } else rumbleGain.gain.setTargetAtTime(TRACKS[to.track].rumble * 0.4, t, 0.02);
-    play(kit.crash, t, 0.16, fx, { rev: 0.2 });
+    } else pre.gain.setTargetAtTime(0.6, t, 0.01);
   };
   const endMix = (t) => {
     st.mix?.drums?.end(t);
     st.mix = null;
-    drumTrack = null;
+  };
+  // Tempo at a beat of the transition
+  const mixBpm = ({ from, next, over }, beat) => {
+    const x = clamp((beat - over * 4 + 1) / ((MIX - over) * 4 - 2), 0, 1);
+    return over < MIX ? from + (next - from) * x * x * (3 - 2 * x) : from;
   };
   // Runs at every bar line of a transition; true means that the bar has been dealt with.
   const mixBar = (t) => {
     const { mix } = st;
     mix.n += 1;
+    const { n, over } = mix;
     const bar = 240 / st.bpm;
-    if (mix.n === OVERLAP - 1) {
-      if (st.deck) {
-        set.fadeOut('bass', t, 0.05);
-        set.fadeOut('melody', t, bar * 0.98, delayIn);
-      }
-    } else if (mix.n === OVERLAP) {
-      mix.from = st.bpm;
-      if (st.deck) leaveDeck(t, 0.01);
-      st.section = 'mix';
-      st.step = 0;
-      st.bars = ALONE;
-      riser(t, bar * ALONE);
-      return true;
-    } else if (mix.n >= OVERLAP + ALONE) {
+    if (n >= MIX) {
       endMix(t);
-      play(kit.crash, t, 0.24, fx, { rev: 0.2 });
-      play(kit.impact, t, 0.22, fx);
-      if (mix.deck !== undefined) enterDeck(mix.deck, t, set.tracks[mix.deck].entry);
-      else {
-        if (st.deck) leaveDeck(t, 0.2);
+      if (mix.deck !== undefined) {
+        play(kit.crash, t, 0.14, fx, { rev: 0.2 });
+        enterDeck(mix.deck, t, set.tracks[mix.deck].entry);
+      } else {
+        if (st.deck) leaveDeck(t, 0.02);
         setTrack(mix.track, t);
         st.bpm = st.target;
         st.journey = JOURNEY.indexOf('groove');
         enter('groove', t);
       }
       return true;
+    }
+    if (n === SWAP) {
+      if (st.deck) set.thinOut(t, bar * 2);
+      mix.drums?.open(t);
+      rumbleGain.gain.setTargetAtTime(mix.deck !== undefined ? 0 : TRACKS[mix.track].rumble * 0.4, t, 0.02);
+    }
+    if (st.deck && n === over - 2) set.fadeOut('melody', t, bar * 1.98, delayIn);
+    if (st.deck && n === over - 1) set.fadeOut('bass', t, bar * 0.98);
+    if (n === (over < MIX ? MIX - 2 : MIX - 1)) {
+      let length = 0;
+      for (let k = n * 4; k < MIX * 4; k++) length += 60 / mixBpm(mix, k);
+      riser(t, length, 0.1);
+    }
+    if (n === over) {
+      if (st.deck) leaveDeck(t, 0.02);
+      st.section = 'mix';
+      st.step = 0;
+      st.bars = MIX - over;
     }
     return st.section === 'mix';
   };
@@ -698,9 +714,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     const { mix } = st;
     if (s % 4 === 0) {
       if (st.section === 'mix') {
-        const to = mix.deck !== undefined ? 60 / mix.drums.beat((OVERLAP + ALONE) * 4 - 1) : TRACKS[mix.track].bpm;
-        const x = Math.min(1, (mix.beats - OVERLAP * 4 + 1) / (ALONE * 4 - 2));
-        st.bpm = mix.from + (to - mix.from) * x * x * (3 - 2 * x);
+        st.bpm = mixBpm(mix, mix.beats);
         st.target = st.bpm;
         length = 60 / st.bpm / 4;
         setSpace(t);
@@ -709,17 +723,22 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
       mix.beats += 1;
       if (mix.deck !== undefined) onHit(t, 'kick');
     }
-    const last = mix.n === OVERLAP + ALONE - 1 && s >= 12; // one beat of silence before the new track
-    if (last && s === 12) mix.drums?.end(t, 0.02);
-    if (mix.track !== undefined && !last) {
-      drumTrack = mix.track;
-      drums(TRACKS[mix.track], 'groove', mix.n < OVERLAP ? 4 + mix.n : 8 + mix.n, s, t, length);
-      drumTrack = null;
-    }
+    if (mix.track !== undefined) mixDrums(mix.track, 'groove', 4 + mix.n, s, t, length, mix.n < SWAP);
     if (st.section === 'mix') {
-      const shown = mix.deck !== undefined ? { deck: mix.deck, at: set.tracks[mix.deck].beat + mix.n } : { deck: null, track: mix.track, at: 0 };
+      const at = mix.n - MIX;
+      const shown = mix.deck !== undefined ? { deck: mix.deck, at: set.tracks[mix.deck].entry + at } : { deck: null, track: mix.track, at: 0 };
       onStep(t, { ...st, ...shown, bar: st.step >> 4, s, long: 240 / st.bpm });
     }
+  };
+  // Drums of a synth track without its fills, and on request without kick and breakbeat.
+  const mixDrums = (track, section, bar, s, t, length, tops) => {
+    drumTrack = track;
+    plain = true;
+    topsOnly = tops;
+    drums(TRACKS[track], section, bar, s, t, length);
+    drumTrack = null;
+    plain = false;
+    topsOnly = false;
   };
 
   const enterDeck = (i, t, bar = 0) => {
@@ -751,12 +770,12 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     const jump = (b) => {
       set.play(deck.i, b, t);
       deck.loop = b;
-      if (mix) set.fadeOut('drums', t, 0.005);
+      if (mix?.n >= SWAP) set.fadeOut('drums', t, 0.005);
       return b;
     };
     const phrase = (b) => (b - set.partAt(deck.i, b).from) % 4 === 0 || set.partAt(deck.i, b).from === b;
     if (mix) {
-      if (bar >= count) bar = jump(Math.max(0, count - OVERLAP));
+      if (bar >= count) bar = jump(Math.max(0, count - MIX));
     } else if (st.queueSection && (st.now || deck.led || phrase(bar))) {
       const to = st.queueSection;
       const b = set.find(deck.i, to, deck.bar);
@@ -773,7 +792,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     } else if (bar >= count) {
       const next = set.tracks[deck.i + 1];
       if (st.auto && next?.follows && set.ready(deck.i + 1)) return enterDeck(deck.i + 1, t);
-      bar = jump(Math.max(0, bar - (st.auto ? OVERLAP : set.LOOP)));
+      bar = jump(Math.max(0, bar - (st.auto ? MIX : set.LOOP)));
     } else if (st.auto) deck.loop = null;
     else {
       // Without autopilot eight bars repeat, but a build-up always runs on into its drop.
@@ -788,11 +807,11 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     if (st.queueSection && !mix && phrase(bar + 1) && set.find(deck.i, st.queueSection, bar) !== null) {
       deck.led = true;
       const length = set.barLength(deck.i, bar);
-      if (st.queueSection !== 'break') riser(t, length);
-      if (st.queueSection === 'drop') for (const id of ['drums', 'bass']) set.fadeOut(id, t + length * 0.75, 0.02);
+      if (st.queueSection !== 'break') riser(t, length, 0.12);
+      if (st.queueSection === 'drop') for (const id of ['drums', 'bass']) set.fadeOut(id, t + length * 0.875, 0.02);
     }
     // Near its end a track hands over to the next, unless the recording runs straight on.
-    if (st.auto && !mix && !st.queueSection && bar === Math.max(0, count - OVERLAP)) {
+    if (st.auto && !mix && !st.queueSection && bar === Math.max(0, count - MIX)) {
       const next = deck.i + 1;
       if (next >= set.tracks.length) startMix({ track: 0 }, t);
       else if (!set.tracks[next].follows && set.ready(next)) startMix({ deck: next }, t);
@@ -829,12 +848,12 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     const bar = st.step >> 4;
     if (st.phase !== 'wait') {
       const deckReady = st.queueDeck !== null && set?.ready(st.queueDeck);
-      if (st.mix && st.now) st.mix.n = OVERLAP + ALONE;
+      if (st.mix && st.now) st.mix.n = MIX;
       else if (st.now && deckReady) {
         st.now = false;
         return enterDeck(st.queueDeck, t, set.tracks[st.queueDeck].entry);
       }
-      if ((deckReady || st.queueTrack !== null) && !st.now && !(st.mix?.n >= OVERLAP)) {
+      if ((deckReady || st.queueTrack !== null) && !st.now && st.section !== 'mix') {
         endMix(t);
         startMix(deckReady ? { deck: st.queueDeck } : { track: st.queueTrack }, t);
         return st.deck ? deckBar(t) : undefined;

@@ -12,7 +12,7 @@ nearest bar line. Part names are those of SECTIONS in tracks.js. Needs numpy, so
 
 "entry" (seconds, optional) is where the track comes in after a transition.
 
-Writes three stems per track and <file>.peaks: 150 frames a second of three bytes, the levels of
+Writes three stems per track, <file>-lead with the drums for transitions, and <file>.peaks: 150 frames a second of three bytes, the levels of
 drums, bass and melody for the waveform display.
 """
 import json, pathlib, subprocess, sys
@@ -60,8 +60,10 @@ def cut(t):
         at += bars[z] - bars[a]
     times.append(at)
     mix = {s: np.concatenate(p) * t.get("gain", 1) for s, p in pieces.items()}
-    for stem, y in mix.items():
+    def encode(stem, y):
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", "-", "-ar", "48000", "-c:a", "libopus", "-b:a", "160k", str(out / f"{t['file']}-{stem}.opus")], input=y.tobytes(), check=True)
+    for stem, y in mix.items():
+        encode(stem, y)
     levels = []
     for y in mix.values():
         edges = (np.arange(int(len(y) / sr * PEAKS)) * sr / PEAKS).astype(int)
@@ -81,19 +83,40 @@ def cut(t):
     for bar, name in sorted(parts.items()):
         if not keep or keep[-1][0] != name:
             keep.append([name, bar])
-    # The eight bars with the strongest and steadiest drums play alone while tracks change.
-    drums = levels[0] ** 2
-    at_bar = [int(b * PEAKS) for b in times]
-    level = np.array([10 * np.log10(drums[a:z].mean() + 1e-6) for a, z in zip(at_bar[:-1], at_bar[1:])])
-    score = [level[i : i + 8].mean() - 1.5 * level[i : i + 8].std() for i in range(max(1, len(level) - 8))]
-    beat = int(np.argmax(score))
-    entry = 0
-    for a, z, first in where:
-        if "entry" in t and a <= snap(t["entry"]) < z:
-            entry = first + snap(t["entry"]) - a
-    print(f"{t['name']}: entry {entry}, beat {beat}, {len(times) - 1} bars, {times[-1]:.0f} s, {240 / np.median(np.diff(times)):.1f} bpm, {keep}")
-    return {**{k: t[k] for k in ("file", "name", "artist", "color", "key", "root", "lead")}, "scale": SCALES[t["scale"]],
-            "bars": [round(float(b), 5) for b in times], "parts": keep, "entry": entry, "beat": beat, "from": where[0][0], "to": where[-1][1]}
+    # Eight bars of drums lead into the entry during a transition. They come from the whole recording,
+    # so they may lie before the first stretch, even where somebody sings.
+    a0, z0, _ = where[0]
+    options = [snap(t["entry"])] if "entry" in t else range(a0, a0 + min(48, int((z0 - a0) * 0.55)) + 1, 4)
+    options = [e for e in options if e >= 8]
+    y = np.abs(read("drums", bars[options[0] - 8] + shift, bars[options[-1] + 4] + shift)).max(1)
+    def level(bar):
+        o = bars[options[0] - 8]
+        v = y[int((bars[bar] - o) * sr) : int((bars[bar + 1] - o) * sr)]
+        beats = np.array_split(v, 4)
+        return 10 * np.log10(np.array([(b**2).mean() for b in beats]) + 1e-6)
+    level_of = lambda v, at, b: 10 * np.log10((v[int(at[b] * sr) : int(at[b + 1] * sr)] ** 2).mean() + 1e-6)
+    def score(e):
+        run = np.concatenate([level(b) for b in range(e - 8, e)])
+        after = np.concatenate([level(b) for b in range(e, e + 4)])
+        return run.mean() - 1.5 * run.std() - 0.7 * abs(run.mean() - after.mean()) - 0.1 * (e - a0)
+    e = max(options, key=score)
+    entry = e - a0
+    first, points = e - 8, score(e)
+    if points < -24:
+        # Nothing before the entry carries the transition, so steady drums from inside the track do.
+        inside = np.array([level_of(mix["drums"], times, b) for b in range(len(times) - 1)])
+        first = a0 + int(np.argmax([inside[b : b + 8].mean() - 1.5 * inside[b : b + 8].std() for b in range(min(z0 - a0, len(inside)) - 8)]))
+        entry = min((bar for bar, name in parts.items() if name in ("groove", "drop")), default=0) if "entry" not in t else entry
+    lead = [bars[b] - bars[first] + EDGE for b in range(first, first + 9)]
+    y = read("drums", bars[first] + shift - EDGE, bars[first + 8] + shift + 0.5) * t.get("gain", 1)
+    # Alone, the drums should sound nearly as loud as the full track that follows.
+    full = sum(mix.values())[int(times[entry] * sr) : int(times[min(entry + 8, len(times) - 1)] * sr)]
+    rms = lambda v: 10 * np.log10((v**2).mean() + 1e-9)
+    boost = float(np.clip(rms(full) - rms(y) + 1, -2, 7))
+    encode("lead", y * 10 ** (boost / 20))
+    print(f"{t['name']}: entry {entry}, lead from {first - a0} ({points:.1f}), {boost:+.1f} dB, {len(times) - 1} bars, {times[-1]:.0f} s, {240 / np.median(np.diff(times)):.1f} bpm, {keep}")
+    return {**{k: t[k] for k in ("file", "name", "artist", "color", "key", "root")}, "scale": SCALES[t["scale"]],
+            "bars": [round(float(b), 5) for b in times], "parts": keep, "entry": entry, "lead": {"bars": [round(float(b), 5) for b in lead]}, "from": where[0][0], "to": where[-1][1]}
 
 
 with ThreadPoolExecutor(3) as pool:
