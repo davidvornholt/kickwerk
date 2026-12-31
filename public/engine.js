@@ -9,6 +9,13 @@ const TRIM = { kick: 0.86, rumble: 0.9, bass: 0.9, hats: 2.3, perc: 1.55, brk: 1
 
 // Synth sounds. env is the filter's movement: it jumps to `peak` and falls to `sus` within `fd` seconds.
 const SYNTHS = {
+  mallet: { osc: [['sine', 0, 0.92], ['triangle', -1200, 0.38], ['sine', 2400, 0.12]], fm: 3, q: 0.65, base: 440, peak: 2030, fd: 0.058, a: 0.002, d: 0.26, s: 0.06, r: 0.2, gain: 0.34, rev: 0.29, dly: 0.23 },
+  bounce: { osc: [['triangle', 0, 0.75], ['square', 0, 0.18], ['sine', 1200, 0.42]], q: 0.7, base: 200, peak: 650, fd: 0.09, a: 0.004, d: 0.24, s: 0.41, r: 0.052, gain: 0.61, drive: 1.7, bend: 4, bendTime: 0.026 },
+  motor: { osc: [['sawtooth', -14, 0.4], ['sawtooth', 15, 0.38], ['square', 702, 0.16], ['sine', -1200, 0.39]], q: 0.6, base: 370, peak: 1650, fd: 0.23, a: 0.009, d: 0.41, s: 0.58, r: 0.085, gain: 0.34, rev: 0.17, dly: 0.21, drive: 2.3, bend: -4, bendTime: 0.074, wide: 0.38 },
+  brake: { osc: [['sine', 0, 0.88], ['square', 1203, 0.19], ['triangle', -6, 0.38]], q: 0.8, base: 165, peak: 710, fd: 0.21, a: 0.006, d: 0.28, s: 0.72, r: 0.04, gain: 0.52, drive: 1.6 },
+  horn: { osc: [['triangle', 0, 0.52], ['sawtooth', -5, 0.38], ['sawtooth', 6, 0.32], ['sine', 1200, 0.16]], q: 0.6, base: 510, peak: 1260, fd: 0.48, a: 0.075, d: 0.62, s: 0.48, r: 0.41, gain: 0.35, rev: 0.55, dly: 0.34, bend: -1.3, bendTime: 0.14, wide: 0.47 },
+  tape: { osc: [['sawtooth', -5, 0.48], ['triangle', 7, 0.54], ['square', 1202, 0.11]], q: 0.8, base: 260, peak: 1560, fd: 0.18, a: 0.012, d: 0.34, s: 0.14, r: 0.32, gain: 0.37, rev: 0.68, dly: 1.12, wide: 0.66 },
+  pick: { osc: [['sawtooth', 0, 0.46], ['square', 5, 0.23], ['triangle', 1200, 0.31]], q: 0.8, base: 480, peak: 2500, fd: 0.082, a: 0.003, d: 0.19, s: 0.08, r: 0.12, gain: 0.32, rev: 0.2, dly: 0.32, bend: 0.7, bendTime: 0.022, drive: 1.65 },
   // Short FM strike with a long, hollow tail.
   tube: { osc: [['sine', 0, 0.85], ['triangle', -1200, 0.25]], fm: 3.68, q: 2, base: 650, peak: 4400, fd: 0.13, a: 0.002, d: 0.24, s: 0.13, r: 0.26, gain: 0.4, rev: 0.57, dly: 0.52 },
   reed: { osc: [['sawtooth', 5, 0.44], ['square', -4, 0.23], ['triangle', -1200, 0.42]], q: 1.5, base: 690, peak: 1850, fd: 0.1, a: 0.007, d: 0.26, s: 0.42, r: 0.09, gain: 0.31, rev: 0.26, dly: 0.35, bend: -1.6, bendTime: 0.024 },
@@ -168,6 +175,10 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
   rumbleConv.connect(gain(2.2, rumbleLP));
 
   const kit = {
+    triplet: toBuf(dsp.triplet(sr, 141)), windDown: toBuf(dsp.windDown(sr)),
+    block: toBuf(dsp.wood(sr, 234)), knock: toBuf(dsp.wood(sr, 350)), beads: toBuf(dsp.beads(sr)),
+    backbeat: toBuf(dsp.backbeat(sr)), brush: toBuf(dsp.brush(sr, 0.22)), swell: toBuf(dsp.brush(sr, 0.44)),
+    mute: toBuf(dsp.mutedString(sr, 165)), chank: toBuf(dsp.mutedString(sr, 247)),
     hatC: toBuf(dsp.hat(sr, { decay: 0.026 })), hatC2: toBuf(dsp.hat(sr, { decay: 0.045, seed: 2, hp: 6500 })),
     hatO: toBuf(dsp.hat(sr, { decay: 0.12, k: 1.5, seed: 3, dur: 0.5 })),
     ride: toBuf(dsp.hat(sr, { decay: 0.3, k: 2.3, hp: 4800, mix: 0.75, seed: 4, dur: 1.2 })),
