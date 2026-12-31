@@ -122,6 +122,21 @@ export const snare = (sr, { f = 185, noise = 0.8, decay = 0.13 } = {}) => {
   });
 };
 
+// A tight snare for rolls. The wires carry the attack and two short,
+// slightly inharmonic head modes give the strokes some weight.
+export const rollSnare = (sr) => {
+  const r = rng(88);
+  const wires = biquad('bp', 2400, 0.74, sr);
+  const shell = biquad('bp', 850, 0.82, sr);
+  return render(sr, 0.26, (t) => {
+    const n = r() * 2 - 1;
+    const u = t + 0.002 * (1 - Math.exp(-t / 0.009));
+    const skin = 0.52 * Math.sin(TAU * 183 * u) + 0.3 * Math.sin(TAU * 319 * u);
+    const snap = 2.4 * wires(n) * Math.exp(-t / 0.047) + 2.8 * shell(n) * Math.exp(-t / 0.032);
+    return Math.tanh(1.7 * (skin * Math.exp(-t / 0.033) + snap)) * Math.min(1, t / 0.0007);
+  });
+};
+
 export const tom = (sr, f = 95) => {
   let ph = 0;
   return render(sr, 0.45, (t) => {
@@ -142,19 +157,30 @@ export const clang = (sr, { f = 410, ratio = 1.483, index = 6, decay = 0.11 } = 
     return Math.tanh(1.6 * Math.sin(TAU * f * t + index * e * Math.sin(TAU * f * ratio * t)) * e);
   });
 
-export const crash = (sr, { decay = 0.9, dur = 3.2 } = {}) => {
+export const crash = (sr) => {
   const r = rng(21);
-  const hp = biquad('hp', 3800, 0.7, sr);
-  return render(sr, dur, (t) => hp((r() * 2 - 1) * 0.7 + metal(t, 2.7) * 0.5) * (0.7 * Math.exp(-t / decay) + 0.3 * Math.exp(-t / 0.08)), 0.8);
+  const edge = biquad('bp', 6800, 0.85, sr);
+  const wash = biquad('bp', 4200, 1.2, sr);
+  const hp = biquad('hp', 2900, 0.7, sr);
+  return render(sr, 2.8, (t) => {
+    const n = r() * 2 - 1;
+    const stick = edge(n + metal(t, 3.1)) * Math.exp(-t / 0.094);
+    const body = wash(n + 0.55 * metal(t, 2.7)) * Math.exp(-t / 0.59);
+    return hp(stick + body * 1.4) * Math.min(1, t / 0.002);
+  });
 };
 
 export const impact = (sr) => {
   const r = rng(31);
-  const lp = biquad('lp', 900, 0.7, sr);
+  const body = biquad('bp', 460, 0.72, sr);
+  const air = biquad('bp', 1750, 0.75, sr);
   let ph = 0;
-  return render(sr, 3.5, (t) => {
-    ph += (TAU * (38 + 90 * Math.exp(-t / 0.12))) / sr;
-    return Math.tanh(1.8 * (Math.sin(ph) * Math.exp(-t / 0.7) + lp(r() * 2 - 1) * 1.4 * Math.exp(-t / 0.5)));
+  return render(sr, 2, (t) => {
+    ph += (TAU * (57 + 88 * Math.exp(-t / 0.067) + 360 * Math.exp(-t / 0.005))) / sr;
+    const n = r() * 2 - 1;
+    const boom = Math.sin(ph) * Math.exp(-t / 0.21);
+    const room = 2.1 * body(n) * Math.exp(-t / 0.34) + air(n) * Math.exp(-t / 0.14);
+    return Math.tanh(1.7 * (boom + room)) * Math.min(1, t / 0.001);
   });
 };
 

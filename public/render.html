@@ -7,6 +7,14 @@ const log = [];
 try {
   const id = q.get('id'), dur = Number(q.get('dur') ?? 60), sr = 48000;
   const ctx = new OfflineAudioContext(2, sr * dur, sr);
+  // One suspension per audio block, even if several pads are pressed together.
+  const events = new Map();
+  const at = (time, fn) => {
+    if (time >= dur) return;
+    const block = Math.floor(time * sr / 128);
+    if (!events.has(block)) events.set(block, []);
+    if (fn) events.get(block).push(fn);
+  };
   const e = createEngine(ctx, { onStep: (t, s) => { if (s.s === 0) log.push([+t.toFixed(4), s.track, s.section, s.bar, +s.bpm.toFixed(2)]); }, onHit: (t, k, v) => { if (k !== 'kick') log.push([+t.toFixed(4), k, v]); } });
   e.st.track = Number(q.get('track') ?? 0);
   if (q.get('section')) { e.st.section = q.get('section'); e.st.journey = JOURNEY.indexOf(e.st.section); }
@@ -25,15 +33,33 @@ try {
     e.hardness(Number(q.get('hard') ?? 1));
     if (q.get('at')) e.seek(Number(q.get('at')));
     if (q.get('section')) e.section(q.get('section'));
-    if (q.has('to')) ctx.suspend(Number(q.get('when') ?? 6.25)).then(() => { q.get('to')[0] === 't' ? e.track(Number(q.get('to').slice(1))) : (e.st.queueDeck = Number(q.get('to'))); ctx.resume(); });
-  } else e.start(0.05);
+    if (q.has('to')) at(Number(q.get('when') ?? 6.25), () => { q.get('to')[0] === 't' ? e.track(Number(q.get('to').slice(1))) : (e.st.queueDeck = Number(q.get('to'))); });
+  } else if (!q.has('stopped')) e.start(0.05);
+  if (q.has('stop')) at(Number(q.get('stop')), () => e.stop());
   if (q.has('live')) {
     e.liveVolume(0.4);
-    [72, 75, 79, 84, 82, 79, 75, 74].forEach((m, i) => { let n; ctx.suspend(4.25 + i).then(() => { n = e.note(q.get('live'), m, 0.72); ctx.resume(); }); ctx.suspend(4.75 + i).then(() => { n.stop(ctx.currentTime); ctx.resume(); }); });
+    [72, 75, 79, 84, 82, 79, 75, 74].forEach((m, i) => {
+      let n;
+      at(4.25 + i, () => { n = e.note(q.get('live'), m, 0.72); });
+      at(4.75 + i, () => n.stop(ctx.currentTime));
+    });
   }
-  e.tick(1);
-  // Schedule bit by bit, as the live app does, so finished notes leave the graph.
-  for (let t = 0.5; t < dur; t += 0.5) ctx.suspend(t).then(() => { e.tick(t + 1); ctx.resume(); });
+  // &hit=1:clap,4.2:roll&space=2:0.75,5:0&filter=6:-0.55,7:0&stutter=8:1,9:0
+  for (const key of ['hit', 'space', 'filter', 'stutter']) {
+    for (const list of q.getAll(key)) for (const pair of list.split(',')) {
+      const [time, value] = pair.includes(':') ? pair.split(':') : [0, pair];
+      at(Number(time), () => e[key](key === 'hit' ? value : Number(value)));
+    }
+  }
+  // Keep the live lookahead so a pad sees the same transport state as on stage.
+  for (let i = 0; i / 10 < dur; i++) at(i / 10);
+  for (const [block, actions] of events) {
+    ctx.suspend(block * 128 / sr).then(() => {
+      e.tick(ctx.currentTime + 0.18);
+      for (const action of actions) action();
+      ctx.resume();
+    }).catch((err) => post(id + '-err', String(err.stack)));
+  }
   const t0 = performance.now();
   const b = await ctx.startRendering();
   const ms = performance.now() - t0;

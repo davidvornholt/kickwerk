@@ -47,7 +47,7 @@ const at = (list, i) => list[i % list.length];
 
 export const CHANNEL = { kick: 'drums', hats: 'drums', perc: 'drums', brk: 'drums', bass: 'bass', seq: 'melody', stab: 'melody', pad: 'melody' };
 
-export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) => {
+export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () => {} } = {}) => {
   const sr = ctx.sampleRate;
   const gain = (v, dest) => {
     const g = ctx.createGain();
@@ -115,18 +115,16 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   reverb.connect(gain(0.9, music));
   const reverbIn = gain(1, reverb);
   const delay = ctx.createDelay(2);
-  const delayHP = filter('highpass', 350, 0.7, delay);
-  const delayIn = gain(1, delayHP);
-  const delayLP = filter('lowpass', 3600, 0.7);
-  const delayFb = gain(0.48, delayHP);
-  delay.connect(delayLP);
-  delayLP.connect(delayFb);
-  delayLP.connect(gain(0.8, music));
-  delayLP.connect(gain(0.25, reverbIn));
-  const throwSend = gain(0);
-  pre.connect(throwSend);
-  throwSend.connect(filter('highpass', 500, 0.7, reverbIn));
-  throwSend.connect(delayIn);
+  let echoBpm = 138;
+  // The echo's only feedback path. For Web Audio low/high-pass filters Q is in dB.
+  // Both filters are flat or attenuating, so every repeat loses at least 6 dB.
+  delay.delayTime.value = 45 / echoBpm; // dotted eighth
+  const delayIn = filter('highpass', 310, -3, delay);
+  const delayOut = gain(1);
+  delay.connect(filter('lowpass', 3600, -3, delayOut));
+  delayOut.connect(gain(0.5, delayIn));
+  delayOut.connect(gain(0.85, music));
+  delayOut.connect(gain(0.16, reverbIn));
 
   const layers = {};
   for (const { id } of LAYERS) layers[id] = gain(TRIM[id], ['kick', 'hats', 'perc', 'brk'].includes(id) ? pre : music);
@@ -151,7 +149,13 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   for (const { id } of LAYERS) layers[id].connect(lanes[LANE[id] ?? CHANNEL[id]]);
   live.connect(meters.live);
   const deckOut = gain(1, autoHP); // recordings are already mastered, so they skip `pre`
-  deckOut.connect(throwSend);
+  // Tap the dry channels. Sending pre would feed the entire reverb and delay
+  // back through themselves. Leave the low end and most of the drums dry.
+  const throwSend = gain(0);
+  meters.melody.connect(throwSend);
+  meters.drums.connect(filter('highpass', 680, -3, gain(0.68, throwSend)));
+  throwSend.connect(delayIn);
+  throwSend.connect(gain(0.09, reverbIn));
 
   // Rumble: the kick through a dark room, distorted, and pushed away while the kick plays.
   const rumbleGain = gain(0, layers.bass);
@@ -173,6 +177,8 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     doum: toBuf(dsp.darbuka(sr)), tek: toBuf(dsp.darbuka(sr, true)), shaker: toBuf(dsp.shaker(sr)),
     tick: toBuf(dsp.clang(sr, { f: 392, ratio: 2.67, index: 4, decay: 0.067 })),
     tom: toBuf(dsp.tom(sr)), rim: toBuf(dsp.rim(sr)), clang: toBuf(dsp.clang(sr)), clangLow: toBuf(dsp.clang(sr, { f: 170, ratio: 2.76, index: 5, decay: 0.16 })),
+    roll: toBuf(dsp.rollSnare(sr)),
+    hands: toBuf(dsp.clap(sr, { f: 1060, tail: 0.065 })),
     crash: toBuf(dsp.crash(sr)), impact: toBuf(dsp.impact(sr)), bell: toBuf(dsp.bell(sr)),
     fire1: toBuf(dsp.firework(sr, 1)), fire2: toBuf(dsp.firework(sr, 2)), fire3: toBuf(dsp.firework(sr, 3)),
     noise: toBuf(Float32Array.from({ length: sr * 2 }, ((r) => () => r() * 2 - 1)(dsp.rng(77)))),
@@ -352,26 +358,116 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     s.stop(t + dur);
   };
 
-  const siren = (t, dur = 1.7) => {
-    const osc = ctx.createOscillator();
-    osc.type = 'square';
-    const steps = 8;
-    for (let i = 0; i < steps; i++) osc.frequency.setValueAtTime(i % 2 ? 660 : 880, t + (i * dur) / steps);
-    const lp = filter('lowpass', 2600, 2);
-    const g = gain(0, fx);
-    g.gain.setValueAtTime(0.1, t);
-    g.gain.setValueAtTime(0.1, t + dur - 0.05);
-    g.gain.linearRampToValueAtTime(0, t + dur);
-    osc.connect(lp);
-    lp.connect(g);
-    g.connect(gain(0.6, delayIn));
-    osc.start(t);
-    osc.stop(t + dur + 0.01);
+  // The pads stay playable while stop() has faded the sequencer out.
+  const pads = gain(0.8, autoHP);
+  const stab = (t, { root, scale }, step) => {
+    const chord = gain(1.65, filter('highpass', 160, -3, pads));
+    chord.connect(gain(0.22, reverbIn));
+    // Keep the chord's own echoes audible even just after stopping. Each
+    // repeat is darker and crosses to the other side of the stereo field.
+    let tail = filter('highpass', 260, -3);
+    chord.connect(tail);
+    for (let i = 0; i < 4; i++) {
+      const tap = ctx.createDelay(0.5);
+      tap.delayTime.value = step * 3;
+      tail.connect(tap);
+      tail = filter('lowpass', 2400 - i * 440, -3);
+      tap.connect(tail);
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = i % 2 ? -0.42 : 0.42;
+      tail.connect(pan);
+      pan.connect(gain(0.69 * 0.55 ** i, pads));
+    }
+    // Open voicing, with the third on top. The two libraries store their
+    // roots in different octaves, so put both in the same register.
+    const third = scale.includes(3) ? 3 : 4;
+    const seventh = scale.includes(10) ? 10 : 11;
+    const notes = [0, 7, seventh, 12 + third];
+    notes.forEach((n, i) => tone('dub', 48 + root % 12 + n, t, chord, {
+      vel: 0.78 - i * 0.05, dur: 0.11, open: 0.57, send: 0,
+    }));
   };
 
-  const fireworks = (t, n = 7) => {
-    const r = dsp.rng(Math.floor(t * 10) + 5);
-    for (let i = 0; i < n; i++) play(kit[`fire${1 + (i % 3)}`], t + i * 0.55 + r() * 0.3, 0.32 + r() * 0.2, fx, { rate: 0.8 + r() * 0.45, pan: r() * 1.6 - 0.8, rev: 0.25 });
+  // Drive the fill from actual sixteenths, including across jumps or tempo
+  // changes. The scheduler reaches the downbeat in time to fade into it.
+  const fills = new Map();
+  const startFill = (name, start, count) => {
+    const bus = gain(1, pads);
+    const sweep = name === 'riser';
+    const color = sweep ? filter('bandpass', 430, 0.9, bus) : filter('lowpass', 3000, -3, bus);
+    let noise;
+    if (sweep) {
+      noise = ctx.createBufferSource();
+      noise.buffer = kit.noise;
+      noise.loop = true;
+      noise.connect(color);
+      noise.start(start);
+      bus.gain.setValueAtTime(0, start);
+    }
+    const end = (t, interrupted = false) => {
+      if (interrupted) bus.gain.cancelAndHoldAtTime(t - 0.024);
+      else bus.gain.linearRampToValueAtTime(sweep ? 0.29 : 1, t - 0.024);
+      bus.gain.linearRampToValueAtTime(0, t);
+      noise?.stop(t);
+      fills.delete(name);
+    };
+    let i = 0;
+    const advance = (t, step) => {
+      if (i === count) return end(t);
+      const left = count - i;
+      const x = i / count;
+      i += 1;
+      if (sweep) {
+        color.frequency.exponentialRampToValueAtTime(430 * 15 ** x, t);
+        bus.gain.linearRampToValueAtTime(0.29 * x ** 1.15, t);
+      } else {
+        color.frequency.linearRampToValueAtTime(2700 + x * 5900, t);
+        const vol = 0.12 + 0.21 * x;
+        const rate = 0.92 + 0.27 * x;
+        play(kit.roll, t, vol * (left % 2 ? 0.72 : 1), color, { rate, pan: -0.12 });
+        if (left <= 4) play(kit.roll, t + step / 2, vol * 0.6, color, { rate: rate * 1.04, pan: 0.14 });
+      }
+    };
+    return { advance, end };
+  };
+
+  // st.next is beyond the live lookahead. Keep the already scheduled steps
+  // so a press can still land on the very next sixteenth.
+  const grid = [];
+  const onStep = (t, step) => {
+    const length = step.long / 16;
+    grid.push({ t, s: step.s, length, track: step.deck === null ? TRACKS[step.track] : set.tracks[step.deck] });
+    if (grid.length > 4) grid.shift();
+    for (const fill of fills.values()) fill.advance(t, length);
+    reportStep(t, step);
+  };
+
+  const hit = (name) => {
+    const now = ctx.currentTime;
+    const upcoming = st.playing ? grid.filter((p) => p.t >= now) : [];
+    const { t, s, track, length } = upcoming[0] ?? {
+      t: st.playing ? Math.max(now, st.next) : now, s: st.playing ? st.step % 16 : 0,
+      track: st.deck ? set.tracks[st.deck.i] : TRACKS[st.track], length: 15 / st.bpm,
+    };
+    if (name === 'roll' || name === 'riser') {
+      if (fills.has(name)) return;
+      // A late press gets the following bar too, for at least eight strokes.
+      const count = (s <= 8 ? 16 : 32) - s;
+      const fill = startFill(name, t, count);
+      if (st.playing) {
+        fills.set(name, fill);
+        for (const p of upcoming) fill.advance(p.t, p.length);
+      } else {
+        for (let i = 0; i <= count; i++) fill.advance(t + i * length, length);
+      }
+    } else if (name === 'stab') stab(t, track, length);
+    else if (name === 'crash') play(kit.crash, t, 0.39, pads, { rev: 0.3 });
+    else if (name === 'impact') play(kit.impact, t, 0.28, pads, { rev: 0.28 });
+    else if (name === 'clap') {
+      play(kit.hands, t, 0.32, pads, { rev: 0.23, dly: 0.16, pan: -0.2 });
+      play(kit.clap, t + 0.009, 0.2, pads, { rate: 1.09, pan: 0.3 });
+    } else return;
+    onHit(t, name);
   };
 
   const duck = (t, depth, len) => {
@@ -402,9 +498,18 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   };
 
   const setSpace = (t) => {
-    const s6 = 60 / st.bpm / 4;
-    delay.delayTime.setTargetAtTime(s6 * 3, t, 0.05);
-    stutterLine.delayTime.setTargetAtTime(s6 * 2, t, 0.05);
+    // Ignore small differences between measured bars. Switch taps while muted:
+    // ramping the delay time would bend the pitch of everything in the buffer.
+    const moving = st.deck || st.mix || st.bpm !== st.target;
+    if (Math.abs(st.bpm - echoBpm) < (moving ? 1.5 : 0.5)) return;
+    echoBpm = Math.round(st.bpm);
+    const g = delayOut.gain;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(1, t);
+    g.linearRampToValueAtTime(0, t + 0.012);
+    delay.delayTime.setValueAtTime(45 / echoBpm, t + 0.015);
+    g.setValueAtTime(0, t + 0.02);
+    g.linearRampToValueAtTime(1, t + 0.045);
   };
 
   const enter = (section, t) => {
@@ -1026,7 +1131,6 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     const x = user.filter; // −1 only bass … 0 neutral … +1 only treble
     djLP.frequency.setTargetAtTime(x < -0.04 ? 20000 * (160 / 20000) ** Math.abs(x) : 20000, t, 0.03);
     djHP.frequency.setTargetAtTime(x > 0.04 ? 20 * (4500 / 20) ** x : 10, t, 0.03);
-    throwSend.gain.setTargetAtTime(user.space * 0.9, t, 0.03);
   };
 
   let holdKick = false;
@@ -1061,6 +1165,8 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
       if (['deck', 'mix'].includes(st.section)) st.section = 'groove';
       // Fade the ringing sounds out and open up again once they are over.
       const t = ctx.currentTime;
+      grid.length = 0;
+      for (const fill of fills.values()) fill.end(t + 0.03, true);
       pre.gain.cancelScheduledValues(t);
       pre.gain.setTargetAtTime(0, t, 0.06);
       pre.gain.setTargetAtTime(0.8, t + 10, 0.1);
@@ -1144,7 +1250,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     },
     space(x) {
       user.space = clamp(x, 0, 1);
-      applyFilter();
+      throwSend.gain.setTargetAtTime(user.space * 0.86, ctx.currentTime, 0.012);
     },
     volume(x) {
       out.gain.setTargetAtTime(0.9 * x * x, ctx.currentTime, 0.02);
@@ -1168,21 +1274,12 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     },
     stutter(on) {
       const t = ctx.currentTime;
-      stutterIn.gain.setTargetAtTime(on ? 0 : 1, t, 0.002);
-      stutterFb.gain.setTargetAtTime(on ? 1 : 0, t, 0.002);
-      stutterWet.gain.setTargetAtTime(on ? 1 : 0, t, 0.002);
-      stutterDry.gain.setTargetAtTime(on ? 0 : 1, t, 0.002);
+      // Freeze an eighth at the tempo of the press, even across a bar change.
+      if (on) stutterLine.delayTime.setValueAtTime(30 / st.bpm, t);
+      for (const g of [stutterIn, stutterDry]) g.gain.setTargetAtTime(on ? 0 : 1, t, 0.004);
+      for (const g of [stutterFb, stutterWet]) g.gain.setTargetAtTime(on ? 1 : 0, t, 0.004);
     },
-    hit(name) {
-      const t = ctx.currentTime + 0.005;
-      if (name === 'crash') play(kit.crash, t, 0.4, fx, { rev: 0.3 });
-      if (name === 'impact') play(kit.impact, t, 0.6, fx, { rev: 0.4 });
-      if (name === 'siren') siren(t);
-      if (name === 'firework') fireworks(t, 4);
-      if (name === 'bell') play(kit.bell, t, 0.4, fx, { rev: 0.4 });
-      if (name === 'clap') play(kit.clap, t, 0.6, fx, { rev: 0.3, dly: 0.4 });
-      onHit(t, name);
-    },
+    hit,
     note: (sound, midi, vel, bend) => tone(sound, midi, ctx.currentTime, live, { vel, open: 0.75, bend }),
   };
 };
