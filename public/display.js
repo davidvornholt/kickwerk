@@ -1,13 +1,25 @@
 // The waveforms, a scrolling close-up around the playhead and the whole track, and the spectrum.
-import { barsOf, JOURNEY, SECTIONS } from './tracks.js';
+import { barsOf, JOURNEY, LAYERS, SECTIONS } from './tracks.js';
 
 const RATE = 150; // frames a second in the .peaks files
-export const LANES = ['kick', 'snare', 'hats', 'bass', 'melody'];
-export const LANE_NAMES = { kick: 'Kick', snare: 'Snare', hats: 'Hi-Hats', bass: 'Bass', melody: 'Melodie' };
-export const LANE_SIZE = [0.25, 0.18, 0.15, 0.2, 0.22];
+// What each byte of a frame shows: the layers of the synths, or the recordings' three stems by frequency.
+const lane = (id, name, color, channel) => ({ id, name, color, channel });
+const OWN = [...LAYERS, { id: 'fx', name: 'Effekte' }].map(({ id, name }) => lane(id, name, id,
+  ['rumble', 'bass'].includes(id) ? 'bass' : ['seq', 'hook', 'stab', 'pad'].includes(id) ? 'melody' : id === 'fx' ? null : 'drums'));
+const RECORDED = [
+  lane('kick', 'Kick', 'kick', 'drums'), lane('snare', 'Snare', 'perc', 'drums'), lane('hats', 'Hi-Hats', 'hats', 'drums'),
+  lane('sub', 'Subbass', 'rumble', 'bass'), lane('bass', 'Bass', 'bass', 'bass'),
+  lane('low', 'Synth tief', 'stab', 'melody'), lane('mid', 'Synth Mitte', 'seq', 'melody'), lane('high', 'Synth hoch', 'hook', 'melody'),
+];
+OWN.forEach((l, i) => { l.at = i; });
+RECORDED.forEach((l, i) => { l.at = i; });
+const sizes = new Map();
+export const lanesOf = (track) => sizes.get(track) ?? sizes.set(track, track.bars ? RECORDED
+  : OWN.filter(({ id }) => id === 'brk' ? track.brk || track.second?.brk : id === 'hook' ? track.hook : true)).get(track);
+const bytes = (track) => (track.bars ? RECORDED : OWN).length;
 export const RULER = 17; // height of the bar numbers
 const css = getComputedStyle(document.documentElement);
-const color = Object.fromEntries([...LANES, 'signal', 'glass-text', 'glass-dim'].map((n) => [n, css.getPropertyValue(`--${n}`)]));
+const color = Object.fromEntries(['kick', 'rumble', 'bass', 'hats', 'perc', 'brk', 'seq', 'hook', 'stab', 'pad', 'fx', 'melody', 'signal', 'glass-text', 'glass-dim'].map((n) => [n, css.getPropertyValue(`--${n}`)]));
 const HEAD = 0.36; // where the playhead stands
 const past = []; // levels of the synths, which have no recording to draw from
 const FONT = "'TeX Gyre Heros', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif";
@@ -33,7 +45,8 @@ export const partsOf = (track) => {
   return { total: from, parts };
 };
 
-const seconds = (track, bar) => {
+export const seconds = (track, bar) => {
+  if (!track.bars) return (bar * 240) / track.bpm;
   const i = Math.max(0, Math.min(track.bars.length - 2, Math.floor(bar)));
   return track.bars[i] + (bar - i) * (track.bars[i + 1] - track.bars[i]);
 };
@@ -56,10 +69,12 @@ export const drawWave = (canvas, track, bar, peaks, levels, playing, now, barMs)
   }
   const step = 3 * dpr;
   let top = RULER * dpr;
-  LANES.forEach((lane, n) => {
-    const size = LANE_SIZE[n] * (h - RULER * dpr);
+  const lanes = lanesOf(track);
+  const row = bytes(track);
+  const size = (h - RULER * dpr) / lanes.length;
+  lanes.forEach(({ id, at, color: tint, channel }) => {
     const mid = top + size / 2;
-    c.fillStyle = color[lane];
+    c.fillStyle = color[tint];
     if (peaks) {
       for (let x = 0; x < w; x += step) {
         // Bars stay locked to the sound while scrolling, so that they don't flicker.
@@ -68,8 +83,8 @@ export const drawWave = (canvas, track, bar, peaks, levels, playing, now, barMs)
         const a = Math.floor(seconds(track, pos) * RATE);
         const z = Math.max(a + 1, Math.floor(seconds(track, pos + step / perBar) * RATE));
         let v = 0;
-        for (let i = a; i < z; i++) v = Math.max(v, peaks[i * LANES.length + n] ?? 0);
-        const y = Math.max(dpr, (v / 255) ** 1.3 * size * 0.92 * levels[lane]);
+        for (let i = a; i < z; i++) v = Math.max(v, peaks[i * row + at] ?? 0);
+        const y = Math.max(dpr, (v / 255) ** 1.3 * size * 0.92 * (levels.off?.[id] ? 0 : levels[channel] ?? 1));
         const px = head + (pos - bar) * perBar;
         c.globalAlpha = px < head ? 0.5 : 1;
         c.fillRect(px, mid - y / 2, step - dpr, y);
@@ -79,7 +94,7 @@ export const drawWave = (canvas, track, bar, peaks, levels, playing, now, barMs)
       for (const p of past) {
         const x = head - ((now - p.t) / barMs) * perBar;
         if (x < 0) continue;
-        const y = Math.max(dpr, Math.min(1, p[lane]) * size * 0.92);
+        const y = Math.max(dpr, Math.min(1, p[id] ?? 0) * size * 0.92);
         c.fillRect(x - step, mid - y / 2, step - dpr, y);
       }
     }
@@ -128,12 +143,12 @@ export const drawOverview = (canvas, track, bar, peaks, hover) => {
       for (let x = 0; x < w; x += step) {
         const a = Math.floor(seconds(track, (x / w) * total) * RATE);
         const z = Math.max(a + 1, Math.floor(seconds(track, ((x + step) / w) * total) * RATE));
-        LANES.forEach((lane, n) => {
+        lanesOf(track).forEach(({ at, color: tint, channel }) => {
           let sum = 0;
-          for (let i = a; i < z; i++) sum += (peaks[i * LANES.length + n] ?? 0) ** 2;
+          for (let i = a; i < z; i++) sum += (peaks[i * bytes(track) + at] ?? 0) ** 2;
           const y = Math.min(1, (Math.sqrt(sum / (z - a)) / 255) * 1.7) * ph;
-          o.fillStyle = color[lane];
-          o.globalAlpha = [0.45, 0.35, 0.35, 0.9, 0.9][n];
+          o.fillStyle = color[tint];
+          o.globalAlpha = channel === 'drums' ? 0.35 : 0.75;
           o.fillRect(x, ph - y, step - dpr / 2, y);
         });
       }

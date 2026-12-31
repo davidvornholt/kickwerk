@@ -147,8 +147,8 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
     }
   };
 
-  const apply = () => {
-    for (const id of STEMS) gains[id].gain.setTargetAtTime(held && id !== 'melody' ? 0 : levels[id] * (id === 'drums' ? soft : 1), ctx.currentTime, 0.02);
+  const apply = (t = ctx.currentTime) => {
+    for (const id of STEMS) gains[id].gain.setTargetAtTime(held && id !== 'melody' ? 0 : levels[id] * (id === 'drums' ? soft : 1), t, 0.02);
   };
 
   return {
@@ -176,9 +176,9 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
       soft = level;
       apply();
     },
-    hold(on) {
+    hold(on, t) {
       held = on;
-      apply();
+      apply(t);
     },
   };
 };

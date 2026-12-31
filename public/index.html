@@ -12,7 +12,7 @@
   <div class="read">
     <div class="title"><small>Track</small><strong id="now-track"></strong><em id="now-artist"></em></div>
     <div><small>Teil</small><strong id="now-section"></strong><em id="now-bar"></em></div>
-    <div class="pos"><small>Takt, Schlag</small><strong id="pos"></strong><span id="beats"><i></i><i></i><i></i><i></i></span></div>
+    <div class="pos"><small>Takt</small><strong id="pos"></strong><em id="of"></em></div>
     <div class="tempo"><small>Tempo</small><strong id="bpm"></strong><em>BPM</em></div>
     <div class="key"><small>Tonart</small><strong id="key"></strong></div>
     <div class="peak"><small>Pegel</small><strong id="peak"></strong><em>dB</em></div>
@@ -27,7 +27,10 @@
   <div class="plan">
     <div class="side"><span>Übergang</span></div>
     <div id="steps"></div>
-    <button id="cancel" title="Nimmt den gewählten Track oder Teil zurück, auch im Übergang, solange der alte Track noch spielt." disabled><span id="cancel-text">Abbrechen</span><kbd>Esc</kbd></button>
+    <div class="decide">
+      <button id="now" title="Wartet nicht, sondern wechselt zum nächsten Takt." disabled>Sofort<kbd>↵</kbd></button>
+      <button id="cancel" title="Nimmt den gewählten Track oder Teil zurück, auch im Übergang, solange der alte Track noch spielt." disabled>Abbrechen<kbd>Esc</kbd></button>
+    </div>
   </div>
   <canvas id="stage" hidden></canvas>
 </header>
@@ -41,12 +44,13 @@
       <button id="play">Start</button>
       <button id="back" title="Pfeiltaste links">−4 Takte</button>
       <button id="fwd" title="Pfeiltaste rechts">+4 Takte</button>
-      <button id="auto" title="Spielt von allein weiter: durch die Teile und in den nächsten Track. Ausgeschaltet wiederholt sich die Stelle.">Autopilot<kbd>A</kbd></button>
+      <button id="auto" title="Die Teile eines Tracks folgen aufeinander. Ausgeschaltet wiederholt sich der Teil.">Song<kbd>A</kbd></button>
+      <button id="chain" title="Am Ende geht es in den nächsten Track der Liste über. Ausgeschaltet beginnt der Track von vorn.">Kette<kbd>I</kbd></button>
       <button id="skip" title="Wechselt zum nächsten Track der Liste.">Nächster<kbd>U</kbd></button>
     </div>
-    <div class="caption"><span>Gedrückt halten</span><span>wirkt sofort</span></div>
+    <div class="caption"><span>Gedrückt halten</span><span>ab dem nächsten Schlag</span></div>
     <div class="pads" id="hold"></div>
-    <div class="caption"><span>Antippen</span><span>rastet im Takt ein</span></div>
+    <div class="caption"><span>Antippen</span><span>kommt, wo es im Takt passt</span></div>
     <div class="pads" id="tap"></div>
   </section>
 </main>

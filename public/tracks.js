@@ -6,11 +6,13 @@
 // The second drop uses reprise where given. A pad drop mask counts chord changes.
 export const LAYERS = [
   { id: 'kick', name: 'Kick' },
+  { id: 'rumble', name: 'Rumble' },
   { id: 'bass', name: 'Bass' },
   { id: 'hats', name: 'Hi-Hats' },
   { id: 'perc', name: 'Percussion' },
   { id: 'brk', name: 'Breakbeat' },
   { id: 'seq', name: 'Synth-Linie' },
+  { id: 'hook', name: 'Oberstimme' },
   { id: 'stab', name: 'Akkorde' },
   { id: 'pad', name: 'Flächen' },
 ];
@@ -504,3 +506,6 @@ const merge = (a, b) => {
   return out;
 };
 export const HALVES = TRACKS.map((t) => [t, t.second ? merge(t, t.second) : t]);
+
+// The file with a track's waveforms, which render.html writes
+export const waveFile = (t) => `${t.name.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')}.peaks`;

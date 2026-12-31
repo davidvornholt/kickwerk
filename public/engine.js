@@ -5,7 +5,7 @@ import { barsOf, HALF, HALVES, JOURNEY, LAYERS, SECTIONS, TRACKS } from './track
 const hz = (m) => 440 * 2 ** ((m - 69) / 12);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 // Mix level of each layer, set from measured spectra of test renders.
-const TRIM = { kick: 0.86, bass: 0.9, hats: 2.3, perc: 1.55, brk: 1.15, seq: 1.75, stab: 1.75, pad: 1.1 };
+const TRIM = { kick: 0.86, rumble: 0.9, bass: 0.9, hats: 2.3, perc: 1.55, brk: 1.15, seq: 1.75, hook: 1.75, stab: 1.75, pad: 1.1 };
 
 // Synth sounds. env is the filter's movement: it jumps to `peak` and falls to `sus` within `fd` seconds.
 const SYNTHS = {
@@ -45,7 +45,7 @@ const rowCache = new Map();
 const notes = (row) => rowCache.get(row) ?? rowCache.set(row, parseRow(row)).get(row);
 const at = (list, i) => list[i % list.length];
 
-export const CHANNEL = { kick: 'drums', hats: 'drums', perc: 'drums', brk: 'drums', bass: 'bass', seq: 'melody', stab: 'melody', pad: 'melody' };
+export const CHANNEL = { kick: 'drums', hats: 'drums', perc: 'drums', brk: 'drums', rumble: 'bass', bass: 'bass', seq: 'melody', hook: 'melody', stab: 'melody', pad: 'melody' };
 
 export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () => {} } = {}) => {
   const sr = ctx.sampleRate;
@@ -101,9 +101,9 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
   const stutterFb = gain(0, stutterLine);
   stutterLine.connect(stutterFb);
   stutterLine.connect(stutterWet);
-  const djHP = filter('highpass', 10, 0.9);
-  djHP.connect(stutterDry);
-  djHP.connect(stutterIn);
+  const gate = gain(1, stutterDry);
+  gate.connect(stutterIn);
+  const djHP = filter('highpass', 10, 0.9, gate);
   const djLP = filter('lowpass', 20000, 0.9, djHP);
   const autoHP = filter('highpass', 10, 0.8, djLP);
   const pre = gain(0.8, autoHP);
@@ -139,14 +139,13 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     return [id, m];
   }));
   for (const { id } of LAYERS) layers[id].connect(meters[CHANNEL[id]]);
-  // Finer levels of the synths, for the waveform display
-  const lanes = Object.fromEntries(['kick', 'snare', 'hats', 'bass', 'melody'].map((id) => {
+  // One meter per layer for the waveform display
+  const lanes = Object.fromEntries([...LAYERS.map(({ id }) => [id, layers[id]]), ['fx', fx]].map(([id, node]) => {
     const m = ctx.createAnalyser();
     m.fftSize = 1024;
+    node.connect(m);
     return [id, m];
   }));
-  const LANE = { kick: 'kick', perc: 'snare', brk: 'snare', hats: 'hats' };
-  for (const { id } of LAYERS) layers[id].connect(lanes[LANE[id] ?? CHANNEL[id]]);
   live.connect(meters.live);
   const deckOut = gain(1, autoHP); // recordings are already mastered, so they skip `pre`
   // Tap the dry channels. Sending pre would feed the entire reverb and delay
@@ -158,7 +157,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
   throwSend.connect(gain(0.09, reverbIn));
 
   // Rumble: the kick through a dark room, distorted, and pushed away while the kick plays.
-  const rumbleGain = gain(0, layers.bass);
+  const rumbleGain = gain(0, layers.rumble);
   const rumbleDuck = gain(1, rumbleGain);
   const rumbleShape = shaper((x) => Math.tanh(3 * x) * 0.6, rumbleDuck);
   const rumbleLP2 = filter('lowpass', 105, 0.8, rumbleShape);
@@ -438,25 +437,51 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     const length = step.long / 16;
     grid.push({ t, s: step.s, length, track: step.deck === null ? TRACKS[step.track] : set.tracks[step.deck] });
     if (grid.length > 4) grid.shift();
+    const now = grid.at(-1);
     for (const fill of fills.values()) fill.advance(t, length);
+    if (gated) chop(now);
+    for (const [name, { fits, fire }] of waiting) {
+      if (!fits(step.s)) continue;
+      waiting.delete(name);
+      fire(now);
+    }
     reportStep(t, step);
   };
 
-  const hit = (name) => {
+  // Effects wait for the next place in the bar where they belong, also among the steps already scheduled.
+  const waiting = new Map();
+  const beat = (s) => s % 4 === 0;
+  const one = (s) => s === 0;
+  const FITS = { crash: one, impact: one, clap: (s) => s === 4 || s === 12, stab: (s) => [0, 6, 10].includes(s), roll: beat, riser: beat };
+  const whenFit = (name, fits, fire) => {
     const now = ctx.currentTime;
-    const upcoming = st.playing ? grid.filter((p) => p.t >= now) : [];
-    const { t, s, track, length } = upcoming[0] ?? {
-      t: st.playing ? Math.max(now, st.next) : now, s: st.playing ? st.step % 16 : 0,
-      track: st.deck ? set.tracks[st.deck.i] : TRACKS[st.track], length: 15 / st.bpm,
-    };
+    if (!st.playing) return fire({ t: now, s: 0, length: 15 / st.bpm, track: st.deck ? set.tracks[st.deck.i] : TRACKS[st.track] });
+    const p = grid.find((x) => x.t >= now && fits(x.s));
+    if (p) fire(p);
+    else waiting.set(name, { fits, fire });
+  };
+  // Holding starts on a beat. Letting go again before that leaves everything as it was.
+  const holds = {};
+  const hold = (name, on, until, apply) => {
+    const was = holds[name] ?? false;
+    waiting.delete(name);
+    if (was !== on) whenFit(name, on ? beat : until, ({ t }) => { holds[name] = on; apply(on, t); });
+  };
+  let gated = false;
+  const chop = ({ t, length }) => {
+    gate.gain.setTargetAtTime(1, t, 0.002);
+    gate.gain.setTargetAtTime(0.04, t + length * 0.5, 0.006);
+  };
+
+  const hit = (name) => whenFit(name, FITS[name], ({ t, s, track, length }) => {
     if (name === 'roll' || name === 'riser') {
       if (fills.has(name)) return;
-      // A late press gets the following bar too, for at least eight strokes.
+      // Late in a bar it takes in the following one too, for at least eight strokes.
       const count = (s <= 8 ? 16 : 32) - s;
       const fill = startFill(name, t, count);
       if (st.playing) {
         fills.set(name, fill);
-        for (const p of upcoming) fill.advance(p.t, p.length);
+        for (const p of grid) if (p.t >= t) fill.advance(p.t, p.length);
       } else {
         for (let i = 0; i <= count; i++) fill.advance(t + i * length, length);
       }
@@ -466,9 +491,9 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     else if (name === 'clap') {
       play(kit.hands, t, 0.32, pads, { rev: 0.23, dly: 0.16, pan: -0.2 });
       play(kit.clap, t + 0.009, 0.2, pads, { rate: 1.09, pan: 0.3 });
-    } else return;
+    }
     onHit(t, name);
-  };
+  });
 
   const duck = (t, depth, len) => {
     for (const [param, d] of [[music.gain, depth], [rumbleDuck.gain, 0.03]]) {
@@ -481,7 +506,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
   const st = {
     playing: false, track: 0, section: 'intro', step: 0, bpm: 138, target: 138, next: 0, auto: true, journey: 0,
     bars: 0, queueSection: null, queueTrack: null, midnight: null, phase: null, pass: 0,
-    deck: null, queueDeck: null, queuePart: null, resume: 0, seek: null, mix: null, now: false, back: false, // a recording that plays instead of the synths
+    deck: null, queueDeck: null, queuePart: null, resume: 0, seek: null, mix: null, now: false, back: false, chain: false, // a recording that plays instead of the synths
   };
   const user = { filter: 0, space: 0 };
   let rand = dsp.rng(2027);
@@ -550,6 +575,8 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
   const setTrack = (i, t) => {
     st.track = i;
     st.queuePart = null;
+    for (const id of Object.keys(mutes)) mutes[id] = false;
+    applyMutes();
     st.target = TRACKS[i].bpm;
     rand = dsp.rng(2027 + i * 31 + st.pass * 997);
     setSpace(t);
@@ -664,7 +691,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
         const m = T.root + q.oct + n.n;
         const v = q.vel ?? { acid: 0.75, hoover: 0.62, pluck: 0.75, organ: 0.85 }[q.sound] ?? 0.7;
         const sweep = q.sweep ? q.sweep * Math.sin(pos * Math.PI / 32) : 0;
-        tone(q.sound, m, q.order ? swung : t, layers.seq, {
+        tone(q.sound, m, q.order ? swung : t, q === T.hook ? layers.hook : layers.seq, {
           dur: d6 * (n.steps || (n.slide ? 1.05 : q.sound === 'hoover' ? 1.7 : 0.7)),
           vel: v * (n.acc ? 1.2 : 0.85), open: Math.max(0, open + sweep),
           pan: (q.pan ?? (q.sound === 'pluck' ? 0.35 : 0)) * Math.sin(pos * 0.7),
@@ -889,6 +916,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     const before = set.partAt(deck.i, deck.bar).part;
     let bar = deck.bar + 1;
     if (st.queueSection && set.find(deck.i, st.queueSection, deck.bar) === null) st.queueSection = null;
+    const dropped = deck.led && !st.queueSection; // taken back after the stems had begun to leave
     const jump = (b) => {
       set.play(deck.i, b, t);
       deck.loop = b;
@@ -913,15 +941,19 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       } else play(kit.crash, t, to === 'drop' ? 0.26 : 0.16, fx, { rev: 0.2 });
     } else if (bar >= count) {
       const next = set.tracks[deck.i + 1];
-      if (st.auto && next?.follows && set.ready(deck.i + 1)) return enterDeck(deck.i + 1, t);
-      bar = jump(Math.max(0, bar - (st.auto ? MIX : set.LOOP)));
+      if (st.auto && st.chain && next?.follows && set.ready(deck.i + 1)) return enterDeck(deck.i + 1, t);
+      bar = jump(st.auto && !st.chain ? set.tracks[deck.i].entry : Math.max(0, bar - MIX));
     } else if (st.auto) deck.loop = null;
     else {
-      // Without autopilot eight bars repeat, but a build-up always runs on into its drop.
+      // Otherwise eight bars repeat, but a build-up always runs on into its drop.
       const now = set.partAt(deck.i, bar);
       if (before === 'build' && now.part !== 'build') deck.loop = bar;
       deck.loop ??= bar;
       if (now.part !== 'build' && bar - deck.loop >= set.LOOP) bar = jump(deck.loop);
+    }
+    if (dropped && !mix) {
+      deck.led = false;
+      if (bar === deck.bar + 1) set.play(deck.i, bar, t);
     }
     deck.bar = bar;
     st.step = 0;
@@ -933,7 +965,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       if (st.queueSection === 'drop') for (const id of ['drums', 'bass']) set.fadeOut(id, t + length * 0.875, 0.02);
     }
     // Near its end a track hands over to the next, unless the recording runs straight on.
-    if (st.auto && !mix && !st.queueSection && bar === Math.max(0, count - MIX)) {
+    if (st.auto && st.chain && !mix && !st.queueSection && bar === Math.max(0, count - MIX)) {
       const next = deck.i + 1;
       if (next >= set.tracks.length) startMix({ track: 0 }, t);
       else if (!set.tracks[next].follows && set.ready(next)) startMix({ deck: next }, t);
@@ -963,6 +995,17 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       if (JOURNEY[j] === 'build') bar = 0; // its rising noise needs the whole length
     }
     st.step = bar * 16 + s;
+  };
+
+  // The track after this one. The New Year track waits for midnight, and after the last one the set goes on.
+  const following = () => {
+    const last = TRACKS.length - 1;
+    const track = st.track >= last - 1 ? 0 : st.track + 1;
+    if (track === 0) {
+      st.pass += 1;
+      if (set?.ready(st.resume)) return { deck: st.resume };
+    } else if (track >= 4) set?.load(st.resume).catch(() => {});
+    return { track };
   };
 
   // Decides at each bar line what comes next.
@@ -1046,20 +1089,12 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       st.journey = JOURNEY.indexOf('drop', st.journey);
       enter('drop', t);
     } else if (st.auto) {
-      st.journey += 1;
-      if (st.journey >= JOURNEY.length) {
-        st.journey = 0;
-        const last = TRACKS.length - 1; // the New Year track waits for midnight
-        const nextTrack = st.track >= last - 1 ? 0 : st.track + 1;
-        if (nextTrack === 0) {
-          st.pass += 1;
-          if (set?.ready(st.resume)) return startMix({ deck: st.resume }, t);
-        } else if (nextTrack >= 4) set?.load(st.resume).catch(() => {});
-        setTrack(nextTrack, t);
-      }
+      // A finished track starts over at its groove.
+      st.journey = st.journey + 1 < JOURNEY.length ? st.journey + 1 : JOURNEY.indexOf('groove');
       enter(JOURNEY[st.journey], t);
+      if (st.chain && st.section === 'outro') startMix(following(), t);
     } else {
-      // Without autopilot a section repeats until you choose another one.
+      // Otherwise a section repeats until you choose another one.
       st.step = 0;
       if (st.section === 'intro' || st.section === 'break') st.step = 16 * 4;
     }
@@ -1140,12 +1175,12 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
   let hardness = 1;
   const mutes = Object.fromEntries(LAYERS.map((l) => [l.id, false]));
   const levels = { drums: 1, bass: 1, melody: 1 };
-  const applyMutes = () => {
-    for (const { id } of LAYERS) layers[id].gain.setTargetAtTime(mutes[id] || (holdKick && (id === 'kick' || id === 'bass')) ? 0 : levels[CHANNEL[id]] * TRIM[id] * (['kick', 'perc', 'brk', 'hats'].includes(id) ? 0.4 + 0.6 * hardness : 1), ctx.currentTime, 0.008);
+  const applyMutes = (t = ctx.currentTime) => {
+    for (const { id } of LAYERS) layers[id].gain.setTargetAtTime(mutes[id] || (holdKick && ['kick', 'rumble', 'bass'].includes(id)) ? 0 : levels[CHANNEL[id]] * TRIM[id] * (['kick', 'perc', 'brk', 'hats'].includes(id) ? 0.4 + 0.6 * hardness : 1), t, 0.008);
   };
 
   return {
-    st, user, mutes, analyser, meters, lanes, live, tick, MIX, SWAP,
+    st, user, mutes, waiting, holds, analyser, meters, lanes, live, tick, MIX, SWAP,
     start(t) {
       setTrack(st.track, t);
       st.bpm = st.target;
@@ -1164,6 +1199,8 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       st.queueSection = null;
       st.queueTrack = null;
       st.queueDeck = null;
+      waiting.clear();
+      for (const [name, on] of Object.entries(holds)) if (on) this[name](false);
       if (st.deck) leaveDeck(ctx.currentTime, 0.1);
       if (['deck', 'mix'].includes(st.section)) st.section = 'groove';
       // Fade the ringing sounds out and open up again once they are over.
@@ -1187,21 +1224,20 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       pre.gain.setTargetAtTime(0.8, t, 0.01);
       enterDeck(i, t);
     },
-    // Asking twice for the same track or part skips the transition and takes the next bar.
+    // Asking for the same track or part again takes the request back.
     async deck(i) {
-      if (st.deck?.i === i) return this.cancel(); // the playing track stays
+      if ([st.deck?.i, st.queueDeck, st.mix?.deck].includes(i)) return this.cancel(); // the playing track stays
       st.back = false;
-      if (st.queueDeck === i || st.mix?.deck === i) st.now = true;
+      st.now = false;
       st.queueTrack = null;
-      if (st.mix?.deck === i) return;
       st.queueDeck = i;
       await set.load(i);
     },
     // `part` picks one of several: its first bar in a recording, its place in JOURNEY otherwise.
     section(name, part = null) {
-      if (st.queueSection === name && st.queuePart === part) st.now = true;
-      st.queueSection = name;
-      st.queuePart = part;
+      const again = st.queueSection === name && st.queuePart === part;
+      st.queueSection = again ? null : name;
+      st.queuePart = again ? null : part;
     },
     // Drops what was asked for. A transition can be taken back while the old track still plays.
     cancel() {
@@ -1210,6 +1246,10 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       st.queueDeck = null;
       st.now = false;
       st.back = Boolean(st.mix);
+    },
+    // Skips the wait and the transition: what was asked for comes with the next bar.
+    hurry() {
+      if (this.pending || st.mix) st.now = true;
     },
     // What cancel() would take back: a track, a part, or nothing.
     get pending() {
@@ -1226,11 +1266,11 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       applyMutes();
     },
     track(i) {
-      if (!st.deck && st.track === i && st.section !== 'mix') return this.cancel();
+      if ((!st.deck && st.track === i && st.section !== 'mix') || st.queueTrack === i || st.mix?.track === i) return this.cancel();
       st.back = false;
-      if (st.queueTrack === i || st.mix?.track === i) st.now = true;
+      st.now = false;
       st.queueDeck = null;
-      if (st.mix?.track !== i) st.queueTrack = i;
+      st.queueTrack = i;
     },
     armMidnight(ctxTime) {
       st.midnight = ctxTime;
@@ -1270,17 +1310,29 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       set?.drums(0.25 + 0.75 * x);
       applyMutes();
     },
-    holdKick(on) {
-      holdKick = on;
-      set?.hold(on);
-      applyMutes();
+    // The kick comes back on the first beat of a bar.
+    kick(on) {
+      hold('kick', on, one, (x, t) => {
+        holdKick = x;
+        set?.hold(x, t);
+        applyMutes(t);
+      });
     },
-    stutter(on) {
-      const t = ctx.currentTime;
-      // Freeze an eighth at the tempo of the press, even across a bar change.
-      if (on) stutterLine.delayTime.setValueAtTime(30 / st.bpm, t);
-      for (const g of [stutterIn, stutterDry]) g.gain.setTargetAtTime(on ? 0 : 1, t, 0.004);
-      for (const g of [stutterFb, stutterWet]) g.gain.setTargetAtTime(on ? 1 : 0, t, 0.004);
+    // Repeats the last `part` of a bar.
+    stutter(on, part = 8) {
+      hold('stutter', on, beat, (x, t) => {
+        if (x) stutterLine.delayTime.setValueAtTime(240 / st.bpm / part, t);
+        for (const g of [stutterIn, stutterDry]) g.gain.setTargetAtTime(x ? 0 : 1, t, 0.004);
+        for (const g of [stutterFb, stutterWet]) g.gain.setTargetAtTime(x ? 1 : 0, t, 0.004);
+      });
+    },
+    gate(on) {
+      hold('gate', on, beat, (x, t) => {
+        gated = x;
+        gate.gain.cancelScheduledValues(t);
+        gate.gain.setTargetAtTime(1, t, 0.004);
+        if (x) for (const p of grid) if (p.t >= t) chop(p);
+      });
     },
     hit,
     note: (sound, midi, vel, bend) => tone(sound, midi, ctx.currentTime, live, { vel, open: 0.75, bend }),

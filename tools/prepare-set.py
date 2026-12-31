@@ -12,8 +12,8 @@ nearest bar line. Part names are those of SECTIONS in tracks.js. Needs numpy, sc
 
 "entry" (seconds, optional) is where the track comes in after a transition.
 
-Writes three stems per track, <file>-lead with the drums for transitions, and <file>.peaks: 150 frames a second of five bytes, the levels of
-kick, snare, hi-hats, bass and melody for the waveform display.
+Writes three stems per track, <file>-lead with the drums for transitions, and <file>.peaks: 150 frames a second of eight bytes, the levels of
+kick, snare, hi-hats, sub bass, bass and the melody's lows, mids and highs for the waveform display.
 """
 import json, pathlib, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -70,8 +70,9 @@ def cut(t):
     for stem, y in mix.items():
         encode(stem, y)
     levels = []
-    band = lambda kind, f: sosfilt(butter(4, f, kind, fs=sr, output="sos"), mix["drums"].mean(1))
-    for y in (band("low", 130), band("band", [180, 4000]), band("high", 6000), mix["bass"].mean(1), mix["melody"].mean(1)):
+    band = lambda stem, kind, f: sosfilt(butter(4, f, kind, fs=sr, output="sos"), mix[stem].mean(1))
+    for y in (band("drums", "low", 130), band("drums", "band", [180, 4000]), band("drums", "high", 6000), band("bass", "low", 75), band("bass", "high", 75),
+              band("melody", "low", 400), band("melody", "band", [400, 2000]), band("melody", "high", 2000)):
         edges = (np.arange(int(len(y) / sr * PEAKS)) * sr / PEAKS).astype(int)
         levels.append(np.maximum.reduceat(np.abs(y), edges))
     # Each lane fills its own height, but one that is nearly silent stays small.

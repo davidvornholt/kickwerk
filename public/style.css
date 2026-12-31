@@ -1,8 +1,8 @@
 /* A light-grey appliance with a dark display, after the Braun hi-fi of the seventies. */
 :root {
   --case: #cbc7bb; --key: #dedad0; --key-low: #aeaa9e; --ink: #1c1b18; --soft: #5d594f; --rule: #a19d90;
-  --glass: #151512; --glass-text: #ece7d8; --glass-dim: #8f8a7c; --glass-line: #2f2d27; --wave: 206px;
-  --kick: #ece7d8; --snare: #c9c2ae; --hats: #a59f8d; --bass: #e8501e; --melody: #a9b04a; --signal: #e8501e;
+  --glass: #151512; --glass-text: #ece7d8; --glass-dim: #8f8a7c; --glass-line: #2f2d27; --wave: 262px;
+  --kick: #ece7d8; --hats: #a59f8d; --perc: #c9c2ae; --brk: #b8a98a; --rumble: #a03c1b; --bass: #e8501e; --seq: #a9b04a; --hook: #d3c65a; --stab: #7f9a4c; --pad: #58754a; --fx: #7a766a; --melody: #a9b04a; --signal: #e8501e;
 }
 * { box-sizing: border-box; border-radius: 0; }
 html, body { margin: 0; height: 100%; }
@@ -18,17 +18,17 @@ header small, .next span, .side, #lanes { font-size: 11px; color: var(--glass-di
 .read small { display: block; }
 .read strong { font-size: 21px; }
 .read em { font-style: normal; color: var(--glass-dim); margin-left: 7px; }
-.read .pos { width: 164px; } .read .tempo { width: 134px; } .read .key { width: 146px; } .read .peak { width: 112px; } .read .clock { width: 134px; }
+.read .pos { width: 124px; } .read .tempo { width: 134px; } .read .key { width: 146px; } .read .peak { width: 112px; } .read .clock { width: 134px; }
 .read > div:nth-child(2) { width: 164px; }
-.pos { display: grid; grid-template-columns: 1fr auto; align-items: center; } .pos small { grid-column: 1 / 3; }
-#beats { display: inline-flex; gap: 3px; } #beats i { width: 13px; height: 13px; background: var(--glass-line); } #beats i.on { background: var(--signal); }
-.scope, .map, .plan { display: grid; grid-template-columns: 78px minmax(0, 1fr) 252px; }
+.scope, .map, .plan { display: grid; grid-template-columns: 136px minmax(0, 1fr) 252px; }
 .scope { height: var(--wave); }
 .scope canvas { display: block; width: 100%; height: var(--wave); min-width: 0; }
 #spectrum { border-left: 1px solid var(--glass-line); }
 #lanes { position: relative; border-right: 1px solid var(--glass-line); }
-#lanes div { position: absolute; left: 20px; transform: translateY(-50%); white-space: nowrap; line-height: 1.25; }
-#lanes b { display: block; font-weight: 400; color: var(--glass-text); }
+#lanes > * { position: absolute; left: 0; width: 100%; transform: translateY(-50%); display: flex; justify-content: space-between; padding: 1px 8px 1px 20px; border: 0; background: none; color: var(--glass-dim); white-space: nowrap; line-height: 1.3; }
+#lanes b { font-weight: 400; color: var(--glass-text); }
+#lanes button:hover { background: #37352d; }
+#lanes .off b { color: var(--glass-dim); text-decoration: line-through; }
 .side { padding-left: 20px; border-right: 1px solid var(--glass-line); display: flex; flex-direction: column; justify-content: space-around; }
 .map { border-top: 1px solid var(--glass-line); height: 72px; }
 #overview { display: block; width: 100%; height: 36px; cursor: pointer; touch-action: none; }
@@ -48,9 +48,10 @@ header small, .next span, .side, #lanes { font-size: 11px; color: var(--glass-di
 #steps.on div { color: var(--glass-dim); }
 #steps div.done { background: #5a2a17; color: var(--glass-text) !important; }
 #steps div.now { background: var(--signal); color: #fff !important; }
-#cancel { margin: 0 14px; height: 27px; padding: 0 10px; background: #3a382f; border-color: #000; color: var(--glass-text); display: flex; justify-content: space-between; align-items: center; }
-#cancel kbd { color: var(--glass-dim); }
-#cancel:not(:disabled):hover, #cancel:active { background: var(--signal); }
+.decide { display: grid; grid-template-columns: 1fr 1.25fr; gap: 6px; margin: 0 14px; }
+.decide button { height: 27px; padding: 0 9px; background: #3a382f; border-color: #000; color: var(--glass-text); display: flex; justify-content: space-between; align-items: center; }
+.decide kbd { color: var(--glass-dim); }
+.decide button:not(:disabled):hover, .decide button:active { background: var(--signal); }
 
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(400px, 500px) auto minmax(0, 1fr); }
 main > section { min-height: 0; }
@@ -97,7 +98,7 @@ button.lit { background: var(--ink); border-color: #000; color: var(--key); }
 button.lit kbd { color: var(--key-low); }
 button.ask { box-shadow: inset 0 4px 0 var(--signal); }
 button:disabled { opacity: 0.4; cursor: default; }
-.transport { display: grid; grid-template-columns: 0.8fr 0.85fr 0.85fr 1.1fr 1.1fr; gap: 7px; }
+.transport { display: grid; grid-template-columns: 1fr 1fr 1fr 0.85fr 0.85fr 1.15fr; gap: 7px; }
 .transport button { height: 38px; padding: 0 8px; display: flex; justify-content: space-between; align-items: center; white-space: nowrap; }
 #play { font-weight: 700; font-size: 16px; }
 .pads { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 7px; }
@@ -105,6 +106,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 .pads span { grid-column: 1 / 3; }
 .pads em { font-style: normal; font-size: 11px; color: var(--soft); align-self: end; }
 .pads button.down em { color: inherit; }
+/* Pressed, and waiting for its place in the bar */
+.pads button.wait { box-shadow: inset 0 0 0 3px var(--signal); }
 /* Fills up until the sound has reached the bar line. */
 .pads button.run { animation: run var(--d) linear; background: linear-gradient(#efa184, #efa184) 0 0 / 0 100% no-repeat var(--key); color: var(--ink); border-color: var(--signal); }
 @keyframes run { from { background-size: 0 100%; } to { background-size: 100% 100%; } }
@@ -153,5 +156,5 @@ select { appearance: none; padding-right: 30px; background: linear-gradient(var(
 body.show main, body.show footer, body.show header > div { display: none; }
 body.show header { position: fixed; inset: 0; }
 body.show #stage { display: block; width: 100%; height: 100%; }
-@media (max-height: 860px) { :root { --wave: 158px; } #keys { height: 60px; } }
+@media (max-height: 860px) { :root { --wave: 214px; } #keys { height: 60px; } }
 @media (max-width: 1480px) { th:nth-child(6), td:nth-child(6) { display: none; } main { grid-template-columns: 390px auto minmax(0, 1fr); } }

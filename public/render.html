@@ -1,12 +1,15 @@
 <!doctype html><meta charset="utf-8"><title>render</title><script type="module">
 import { createEngine } from './engine.js';
-import { JOURNEY } from './tracks.js';
+import { barsOf, JOURNEY, TRACKS, waveFile } from './tracks.js';
 const q = new URLSearchParams(location.search);
 const post = (n, b) => fetch('/render/' + n, { method: 'POST', body: b });
 const log = [];
 try {
-  const id = q.get('id'), dur = Number(q.get('dur') ?? 60), sr = 48000;
-  const ctx = new OfflineAudioContext(2, sr * dur, sr);
+  // &waves=1 writes the levels of a whole track's layers for the waveform display instead of its sound.
+  const waves = q.has('waves') ? TRACKS[Number(q.get('track') ?? 0)] : null;
+  const whole = waves && JOURNEY.reduce((n, _, j) => n + barsOf(j), 0) * 240 / waves.bpm;
+  const id = q.get('id'), dur = waves ? Math.ceil(whole) + 1 : Number(q.get('dur') ?? 60), sr = waves ? 24000 : 48000;
+  const ctx = new OfflineAudioContext(waves ? 11 : 2, sr * dur, sr);
   // One suspension per audio block, even if several pads are pressed together.
   const events = new Map();
   const at = (time, fn) => {
@@ -16,6 +19,13 @@ try {
     if (fn) events.get(block).push(fn);
   };
   const e = createEngine(ctx, { onStep: (t, s) => { if (s.s === 0) log.push([+t.toFixed(4), s.track, s.section, s.bar, +s.bpm.toFixed(2)]); }, onHit: (t, k, v) => { if (k !== 'kick') log.push([+t.toFixed(4), k, v]); } });
+  if (waves) {
+    e.analyser.disconnect();
+    ctx.destination.channelInterpretation = 'discrete';
+    const merger = ctx.createChannelMerger(11);
+    merger.connect(ctx.destination);
+    Object.values(e.lanes).forEach((m, i) => m.connect(merger, 0, i));
+  }
   e.st.track = Number(q.get('track') ?? 0);
   if (q.get('section')) { e.st.section = q.get('section'); e.st.journey = JOURNEY.indexOf(e.st.section); }
   if (q.get('midnight')) e.armMidnight(Number(q.get('midnight')));
@@ -26,6 +36,7 @@ try {
     set.keep = () => {}; // everything is loaded up front, because rendering outruns loading
     for (let i = Number(q.get('deck')); i < Math.min(tracks.length, Number(q.get('deck')) + Number(q.get('n') ?? 1)); i++) await set.load(i);
     e.st.auto = q.get('auto') !== '0';
+    e.st.chain = q.get('chain') !== '0';
   }
   const solo = q.get('solo'); if (solo) for (const l of Object.keys(e.mutes)) if (l !== solo) e.mute(l);
   if (q.has('deck')) {
@@ -45,7 +56,7 @@ try {
     });
   }
   // &hit=1:clap,4.2:roll&space=2:0.75,5:0&filter=6:-0.55,7:0&stutter=8:1,9:0
-  for (const key of ['hit', 'space', 'filter', 'stutter']) {
+  for (const key of ['hit', 'space', 'filter', 'stutter', 'kick', 'gate']) {
     for (const list of q.getAll(key)) for (const pair of list.split(',')) {
       const [time, value] = pair.includes(':') ? pair.split(':') : [0, pair];
       at(Number(time), () => e[key](key === 'hit' ? value : Number(value)));
@@ -63,9 +74,28 @@ try {
   const t0 = performance.now();
   const b = await ctx.startRendering();
   const ms = performance.now() - t0;
+  if (waves) {
+    const frames = Math.floor(whole * 150);
+    const lanes = Array.from({ length: 11 }, (_, k) => {
+      const x = b.getChannelData(k);
+      return Float32Array.from({ length: frames }, (_, f) => {
+        let top = 0;
+        for (let i = Math.floor((0.05 + f / 150) * sr); i < (0.05 + (f + 1) / 150) * sr; i++) top = Math.max(top, Math.abs(x[i]));
+        return top;
+      });
+    });
+    // Each lane fills its height, but one that is nearly silent stays small.
+    const top = lanes.map((x) => x.slice().sort()[Math.floor(frames * 0.995)]);
+    const least = Math.max(...top) * 0.12;
+    const out = new Uint8Array(frames * 11);
+    lanes.forEach((x, k) => x.forEach((v, f) => { out[f * 11 + k] = Math.min(1, v / Math.max(top[k], least)) * 255; }));
+    await post(waveFile(waves).replace('.peaks', '-peaks'), out.buffer);
+    await post(id + '-log', '{}');
+    throw null;
+  }
   const n = b.length, o = new Float32Array(n * 2), L = b.getChannelData(0), R = b.getChannelData(1);
   for (let i = 0; i < n; i++) { o[2 * i] = L[i]; o[2 * i + 1] = R[i]; }
   await post(id + '-pcm', o.buffer);
   await post(id + '-log', JSON.stringify({ ms, dur, log }));
-} catch (err) { await post(q.get('id') + '-err', String(err.stack)); }
+} catch (err) { if (err) await post(q.get('id') + '-err', String(err.stack)); }
 </script>

@@ -1,7 +1,7 @@
-import { drawOverview, drawSpectrum, drawWave, LANE_NAMES, LANE_SIZE, LANES, partsOf, remember, RULER } from './display.js';
+import { drawOverview, drawSpectrum, drawWave, lanesOf, partsOf, remember, RULER, seconds } from './display.js';
 import { createEngine, LEADS } from './engine.js';
 import { drawStage } from './stage.js';
-import { SECTIONS, TRACKS } from './tracks.js';
+import { SECTIONS, TRACKS, waveFile } from './tracks.js';
 
 const $ = (id) => document.getElementById(id);
 const LOOKAHEAD = 0.18;
@@ -13,7 +13,7 @@ let bend = null;
 let midi = { in: null, out: null };
 let deck = null; // plays the prepared recordings
 let recordings = []; // what there is of them on this computer
-const peaks = []; // their waveforms
+const peaks = new Map(); // the waveforms of the tracks
 let target = null; // wall-clock time of the drop, in ms
 let rehearsal = false; // a test run hands back to the real countdown
 let clockRunning = false;
@@ -249,7 +249,7 @@ const buildParts = () => {
     const name = SECTIONS[p.id].name;
     const wide = (p.to - p.from) / total;
     b.innerHTML = `<b>${name}</b>${wide > 0.09 ? `<span>${p.to - p.from} Takte</span>` : ''}`;
-    b.title = `${name}, ${p.to - p.from} Takte. Wechselt zur nächsten Phrase, zweimal klicken wechselt zum nächsten Takt.`;
+    b.title = `${name}, ${p.to - p.from} Takte. Wechselt, sobald vier Takte voll sind. Noch einmal klicken nimmt es zurück.`;
     b.addEventListener('pointerdown', async () => {
       await boot();
       if (engine.st.playing) engine.section(p.id, recorded ? p.from : n);
@@ -269,24 +269,26 @@ const jump = async (bars) => {
   }
 };
 const toggleAuto = () => { engine.st.auto = !engine.st.auto; };
+const toggleChain = () => { engine.st.chain = !engine.st.chain; };
 keymap.set('a', toggleAuto);
+keymap.set('i', toggleChain);
 keymap.set('escape', () => engine.cancel());
 keymap.set('arrowleft', () => jump(-4));
 keymap.set('arrowright', () => jump(4));
 
-const hold = (id, x) => [() => engine[id](x), () => engine[id](Number(fader[id].el.value))];
 const DO = {
   ...Object.fromEntries(['groove', 'break', 'build', 'drop'].map((id) => [id, [SECTIONS[id].name, () => chooseSection(id)]])),
-  kick: ['Kick weg', () => engine.holdKick(true), () => engine.holdKick(false)],
+  kick: ['Kick weg', () => engine.kick(true), () => engine.kick(false)],
   stutter: ['Stottern', () => engine.stutter(true), () => engine.stutter(false)],
-  low: ['Dumpf', ...hold('filter', -0.55)], high: ['Dünn', ...hold('filter', 0.6)], echo: ['Echo', ...hold('space', 0.75)],
+  rattle: ['Rattern', () => engine.stutter(true, 16), () => engine.stutter(false)],
+  gate: ['Gate', () => engine.gate(true), () => engine.gate(false)],
   crash: ['Crash', () => engine.hit('crash')], impact: ['Einschlag', () => engine.hit('impact')], clap: ['Clap', () => engine.hit('clap')],
   roll: ['Wirbel', () => engine.hit('roll')], riser: ['Anlauf', () => engine.hit('riser')], stab: ['Akkord', () => engine.hit('stab')],
-  next: ['Nächster', chooseNext], back: ['Zurück', () => jump(-4)], fwd: ['Vor', () => jump(4)], auto: ['Autopilot', toggleAuto], cancel: ['Abbrechen', () => engine.cancel()],
+  next: ['Nächster', chooseNext], back: ['Zurück', () => jump(-4)], fwd: ['Vor', () => jump(4)], auto: ['Song', toggleAuto], now: ['Sofort', () => engine.hurry()], cancel: ['Abbrechen', () => engine.cancel()],
   drums: ['Schlagzeug', () => cutChannel('drums')], bass: ['Bass', () => cutChannel('bass')], melody: ['Melodie', () => cutChannel('melody')],
 };
 for (const [id, key] of Object.entries({ groove: 'x', break: 'c', build: 'v', drop: 'n', next: 'u' })) keymap.set(key, DO[id][1]);
-const PADS = { hold: { kick: 'S', stutter: 'D', low: 'R', high: 'T', echo: 'Z' }, tap: { crash: 'F', impact: 'G', clap: 'H', roll: 'J', riser: 'K', stab: 'L' } };
+const PADS = { hold: { kick: 'S', stutter: 'D', rattle: 'R', gate: 'T' }, tap: { crash: 'F', impact: 'G', clap: 'H', roll: 'J', riser: 'K', stab: 'L' } };
 const padNotes = {}; // the Yamaha's key for each pad, filled in below
 const pads = Object.fromEntries(Object.entries(PADS).flatMap(([row, list]) => Object.entries(list).map(([id, key]) => {
   const [name, down, up] = DO[id];
@@ -327,6 +329,8 @@ $('play').addEventListener('click', toggle);
 $('back').addEventListener('click', () => jump(-4));
 $('fwd').addEventListener('click', () => jump(4));
 $('auto').addEventListener('click', async () => { await boot(); toggleAuto(); });
+$('chain').addEventListener('click', async () => { await boot(); toggleChain(); });
+$('now').addEventListener('click', () => engine.hurry());
 $('cancel').addEventListener('click', () => engine.cancel());
 $('skip').addEventListener('click', async () => { await boot(); chooseNext(); });
 
@@ -366,6 +370,7 @@ addEventListener('keydown', async (e) => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'SELECT' || $('settings').open) return;
   if (e.key === ' ') { e.preventDefault(); if (e.target.tagName === 'BUTTON') e.target.blur(); return toggle(); }
   if (e.key === 'b') return show();
+  if (e.key === 'Enter' && engine?.pending) { e.preventDefault(); return engine.hurry(); }
   const fn = keymap.get(e.key.toLowerCase());
   if (!fn) return;
   await boot();
@@ -379,8 +384,8 @@ const PLAY_FROM = 72;
 const CONTROL = {
   36: DO.break, 38: DO.build, 40: DO.drop, 41: DO.groove, 43: DO.next, 45: DO.kick, 47: DO.stutter,
   37: DO.crash, 39: DO.impact, 42: DO.clap, 44: DO.roll, 46: DO.riser,
-  48: DO.back, 50: DO.fwd, 51: DO.cancel, 52: DO.auto, 53: DO.drums, 55: DO.bass, 57: DO.melody, 59: DO.echo,
-  49: DO.stab, 54: DO.low, 56: DO.high,
+  48: DO.back, 50: DO.fwd, 51: DO.cancel, 52: DO.auto, 53: DO.drums, 55: DO.bass, 57: DO.melody, 59: DO.now,
+  49: DO.stab, 54: DO.rattle, 56: DO.gate,
 };
 const NOTES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'H'];
 const noteName = (m) => `${NOTES[m % 12]}${Math.floor(m / 12) - 1}`;
@@ -527,31 +532,35 @@ const drawMeter = (f, x) => {
 
 let held10 = 0; // the peak level, falling slowly
 let told = 0; // when the numbers were last written
-const laneTexts = {};
-{
-  let top = 0;
-  for (const [n, id] of LANES.entries()) {
-    const el = document.createElement('div');
-    const middle = top + LANE_SIZE[n] / 2;
-    el.style.top = `calc(${RULER}px + (100% - ${RULER}px) * ${middle})`;
-    el.innerHTML = `<b>${LANE_NAMES[id]}</b><span></span>`;
-    laneTexts[id] = el.lastChild;
-    $('lanes').append(el);
-    top += LANE_SIZE[n];
-  }
-}
-const tellLanes = (wave, T, at, levels, shown) => {
-  LANES.forEach((id, n) => {
-    let x = levels[id] ?? 0;
-    if (wave) {
-      const bar = Math.min(T.bars.length - 2, Math.floor(at));
-      const from = Math.floor((T.bars[bar] + (at - bar) * (T.bars[bar + 1] - T.bars[bar])) * 150);
-      x = 0;
-      for (let i = Math.max(0, from - 30); i < from; i++) x = Math.max(x, wave[i * LANES.length + n] / 255);
-      x *= shown[id];
+let laneTexts = [];
+// The names of the lanes; a click silences a layer of the synths.
+const buildLanes = (T) => {
+  const lanes = lanesOf(T);
+  laneTexts = lanes.map(({ id, name }, n) => {
+    const el = document.createElement(T.bars || id === 'fx' ? 'div' : 'button');
+    el.style.top = `calc(${RULER}px + (100% - ${RULER}px) * ${(n + 0.5) / lanes.length})`;
+    el.innerHTML = `<b>${name}</b><span></span>`;
+    if (el.tagName === 'BUTTON') {
+      el.title = `${name} stumm schalten`;
+      el.addEventListener('pointerdown', async () => { await boot(); engine.mute(id); });
     }
-    const text = view.playing && x > 0.003 ? `${signed(20 * Math.log10(x))} dB` : '−∞ dB';
-    if (laneTexts[id].textContent !== text) laneTexts[id].textContent = text;
+    return { id, el, out: el.lastChild };
+  });
+  $('lanes').replaceChildren(...laneTexts.map((x) => x.el));
+};
+const tellLanes = (wave, T, at, levels, shown) => {
+  lanesOf(T).forEach(({ id, at: place, channel }, n) => {
+    let x = levels[id] ?? 0;
+    if (T.bars) {
+      const from = Math.floor(seconds(T, at) * 150);
+      const row = lanesOf(T).length;
+      x = 0;
+      if (wave) for (let i = Math.max(0, from - 30); i < from; i++) x = Math.max(x, wave[i * row + place] / 255);
+      x *= shown[channel];
+    }
+    const text = view.playing && x > 0.003 ? signed(20 * Math.log10(x)) : '−∞';
+    if (laneTexts[n].out.textContent !== text) laneTexts[n].out.textContent = text;
+    set(laneTexts[n].el, 'off', !T.bars && engine?.mutes[id]);
   });
 };
 const showParts = (st) => {
@@ -577,9 +586,8 @@ const showPlan = (st, T) => {
     set(el, 'done', mix ? k < mix.n : false);
   });
   set($('steps'), 'on', Boolean(mix));
-  $('cancel').disabled = !engine?.pending;
-  put('cancel-text', mix ? 'Übergang abbrechen' : 'Abbrechen');
-  // What comes next, chosen or from the autopilot
+  for (const id of ['cancel', 'now']) $(id).disabled = !engine?.pending;
+  // What comes next, chosen or by itself
   const at = Math.floor(view.at) + 1;
   const row = rows.find((r) => (r.set ? r.i === (st?.queueDeck ?? mix?.deck) : r.i === (st?.queueTrack ?? mix?.track)));
   const say = (label, name, artist, when) => { put('next-label', label); put('next-name', name); put('next-artist', artist); put('next-when', when); };
@@ -592,11 +600,14 @@ const showPlan = (st, T) => {
   const wait = Math.min(4 - (view.bar % 4), view.bars - view.bar);
   if (st?.queueSection) return say('Gewählt', SECTIONS[st.queueSection].name, '', st.now ? 'am nächsten Takt' : wait === 1 ? 'im nächsten Takt' : `in ${wait} Takten`);
   if (!view.playing) return say('Als Nächstes', '', '', '');
-  if (!st.auto) return say('Autopilot aus', 'Schleife', '', 'Die Stelle wiederholt sich');
+  if (!st.auto) return say('Schleife', SECTIONS[view.section]?.name ?? '', '', 'Wiederholt sich, bis du wechselst');
   const { total, parts } = partsOf(T);
   const part = parts.find((p) => p.from >= at);
-  if (part) return say('Autopilot', SECTIONS[part.id].name, '', `ab Takt ${part.from + 1}, noch ${part.from + 1 - at}`);
-  return say('Autopilot', 'Nächster Track', '', `Takt ${at} von ${total}`);
+  if (part) return say('Danach', SECTIONS[part.id].name, '', `in ${part.from + 1 - at} ${part.from + 1 - at === 1 ? 'Takt' : 'Takten'}`);
+  const left = total + 1 - at;
+  const next = rows[(chosen() + 1) % rows.length];
+  if (st.chain && next) return say('Danach', rows[chosen()]?.set || next.i !== NEW_YEAR ? next.cells[0] : rows[0].cells[0], '', `Track endet in ${left} ${left === 1 ? 'Takt' : 'Takten'}`);
+  return say('Danach', 'Von vorn', '', `Track endet in ${left} ${left === 1 ? 'Takt' : 'Takten'}`);
 };
 
 const frame = () => {
@@ -627,6 +638,7 @@ const frame = () => {
     shownTrack = T;
     labelKeys();
     buildParts();
+    buildLanes(T);
     const row = rows[chosen()];
     row?.el.scrollIntoView({ block: 'nearest' });
   }
@@ -636,9 +648,8 @@ const frame = () => {
   put('now-artist', view.deck === null ? '' : T.artist);
   put('now-section', view.playing ? (view.section === 'mix' ? 'Übergang' : (SECTIONS[view.section]?.name ?? 'Countdown')) : 'Bereit');
   put('now-bar', view.playing ? `${view.bar + 1}/${view.bars}` : '');
-  const beat = Math.floor(view.s / 4);
-  put('pos', `${Math.floor(view.at) + 1}.${view.playing ? beat + 1 : 1}`);
-  [...$('beats').children].forEach((el, i) => set(el, 'on', view.playing && i === beat));
+  put('pos', String(Math.floor(view.at) + 1));
+  put('of', `/${partsOf(T).total}`);
   const tempo = view.playing ? view.bpm : view.deck === null ? T.bpm : 240 / (T.bars[1] - T.bars[0]);
   put('bpm', signed(tempo));
   put('key', T.key);
@@ -655,7 +666,10 @@ const frame = () => {
   showParts(st);
   showPlan(st, T);
   set($('auto'), 'lit', st?.auto ?? true);
-  $('cancel').disabled = !engine?.pending;
+  set($('chain'), 'lit', st?.chain ?? false);
+  for (const [id, name] of [['kick', 'kick'], ['stutter', 'stutter'], ['rattle', 'stutter'], ['gate', 'gate'], ...Object.keys(PADS.tap).map((x) => [x, x])]) {
+    set(pads[id], 'wait', Boolean(engine?.waiting.has(name)) && (id !== 'rattle' && id !== 'stutter' || pads[id].classList.contains('down')));
+  }
   const levels = {};
   if (engine) {
     for (const [id, m] of Object.entries(engine.meters)) drawMeter(fader[id], loudness(m));
@@ -669,10 +683,9 @@ const frame = () => {
   else {
     if (view.playing) remember(now, levels);
     const at = position();
-    const wave = view.deck === null ? null : peaks[view.deck];
+    const wave = peaks.get(T) ?? null;
     const square = (id) => Number(fader[id].el.value) ** 2;
-    const drums = square('drums');
-    const shown = { kick: drums, snare: drums, hats: drums, bass: square('bass'), melody: square('melody') };
+    const shown = { drums: square('drums'), bass: square('bass'), melody: square('melody'), off: view.deck === null ? engine?.mutes : null };
     drawWave($('wave'), T, at, wave, shown, view.playing, now, view.long * 1000);
     drawOverview($('overview'), T, at, wave, hover);
     drawSpectrum($('spectrum'), engine?.analyser);
@@ -693,8 +706,13 @@ const manifest = await fetch('set/index.json').catch(() => null);
 if (manifest?.ok) {
   recordings = (await manifest.json()).tracks;
   view.deck = 0;
-  recordings.forEach(async (t, i) => { peaks[i] = new Uint8Array(await (await fetch(`set/${t.file}.peaks`)).arrayBuffer()); });
 }
+const loadPeaks = async (t, url) => {
+  const r = await fetch(url).catch(() => null);
+  if (r?.ok) peaks.set(t, new Uint8Array(await r.arrayBuffer()));
+};
+for (const t of recordings) loadPeaks(t, `set/${t.file}.peaks`);
+for (const t of TRACKS) loadPeaks(t, `waves/${waveFile(t)}`);
 buildList();
 buildKeys();
 labelKeys();
