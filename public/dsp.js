@@ -59,8 +59,18 @@ export const darbuka = (sr, rim = false) => {
   const r = rng(rim ? 19 : 23);
   const slap = biquad('bp', rim ? 4300 : 2100, 0.9, sr);
   const modes = rim
-    ? [[310, 0.35, 0.045], [529, 0.8, 0.042], [837, 0.48, 0.03], [1230, 0.4, 0.022]]
-    : [[156, 1, 0.14], [248, 0.55, 0.08], [343, 0.34, 0.05], [597, 0.15, 0.02]];
+    ? [
+        [310, 0.35, 0.045],
+        [529, 0.8, 0.042],
+        [837, 0.48, 0.03],
+        [1230, 0.4, 0.022],
+      ]
+    : [
+        [156, 1, 0.14],
+        [248, 0.55, 0.08],
+        [343, 0.34, 0.05],
+        [597, 0.15, 0.02],
+      ];
   return render(sr, 0.55, (t) => {
     const u = t + 0.002 * (1 - Math.exp(-t / 0.009));
     const skin = modes.reduce((v, [f, a, d]) => v + a * Math.sin(TAU * f * u) * Math.exp(-t / d), 0);
@@ -103,8 +113,7 @@ export const backbeat = (sr) => {
   const room = biquad('lp', 5200, 0.7, sr);
   return render(sr, 0.22, (t) => {
     const u = Math.max(0, t - 0.018);
-    const head = Math.sin(TAU * (175 * t + 0.68 * (1 - Math.exp(-t * 95)))) * Math.exp(-t / 0.073)
-      + 0.46 * Math.sin(TAU * 293 * u) * Math.exp(-u / 0.045);
+    const head = Math.sin(TAU * (175 * t + 0.68 * (1 - Math.exp(-t * 95)))) * Math.exp(-t / 0.073) + 0.46 * Math.sin(TAU * 293 * u) * Math.exp(-u / 0.045);
     const env = Math.exp(-t / 0.071) + (u > 0 ? 0.84 * Math.exp(-u / 0.12) : 0);
     return room(Math.tanh(2.1 * (head + wires(2 * r() - 1) * env))) * Math.min(1, (0.22 - t) * 22);
   });
@@ -133,9 +142,8 @@ export const mutedString = (sr, f) => {
 // Three strokes in one beat, with overlapping tails.
 export const triplet = (sr, bpm) => {
   const skins = [wood(sr, 350), wood(sr, 234), darbuka(sr)];
-  const spacing = Math.round(sr * 20 / bpm);
-  return render(sr, 0.62, (_, i) =>
-    skins.reduce((sum, hit, j) => sum + (hit[i - j * spacing] ?? 0) * (1 - 0.15 * j), 0));
+  const spacing = Math.round((sr * 20) / bpm);
+  return render(sr, 0.62, (_, i) => skins.reduce((sum, hit, j) => sum + (hit[i - j * spacing] ?? 0) * (1 - 0.15 * j), 0));
 };
 
 // Slow a pair of gated snare hits to a stop over two beats at 150 bpm.
@@ -168,7 +176,7 @@ export const kick = (sr, { f = 46, top = 190, sweep = 0.032, decay = 0.26, drive
 };
 
 const METAL = [205.3, 304.4, 369.6, 522.7, 540, 800];
-const metal = (t, k) => METAL.reduce((s, f) => s + (((t * f * k) % 1) < 0.5 ? 1 : -1), 0) / 6;
+const metal = (t, k) => METAL.reduce((s, f) => s + ((t * f * k) % 1 < 0.5 ? 1 : -1), 0) / 6;
 
 export const hat = (sr, { decay = 0.035, k = 1.6, hp = 7500, mix = 0.5, dur = decay * 7, seed = 1 }) => {
   const r = rng(seed);
@@ -263,7 +271,16 @@ export const impact = (sr) => {
 };
 
 export const bell = (sr, f = 349.2) => {
-  const parts = [[0.5, 0.6, 2.6], [1, 1, 2], [1.19, 0.6, 1.5], [1.5, 0.4, 1.3], [2, 0.7, 1.1], [2.74, 0.35, 0.7], [3.76, 0.25, 0.45], [5.4, 0.15, 0.25]];
+  const parts = [
+    [0.5, 0.6, 2.6],
+    [1, 1, 2],
+    [1.19, 0.6, 1.5],
+    [1.5, 0.4, 1.3],
+    [2, 0.7, 1.1],
+    [2.74, 0.35, 0.7],
+    [3.76, 0.25, 0.45],
+    [5.4, 0.15, 0.25],
+  ];
   return render(sr, 5, (t) => parts.reduce((s, [m, a, d]) => s + a * Math.sin(TAU * f * m * t) * Math.exp(-t / d), 0) * Math.min(1, t / 0.002));
 };
 

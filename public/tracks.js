@@ -199,10 +199,9 @@ export const TRACKS = [
     ], order: { break: '0123012301230123', drop: '........01230123........01230123' } },
   },
   {
-    name: 'Sog', mood: 'Versetzte Akzente', color: '#99c4ff', bpm: 147, root: 33, scale: MINOR, key: 'a-Moll', swing: 0.02,
+    name: 'Sog', mood: 'Versetzte Akzente', color: '#99c4ff', bpm: 141, root: 33, scale: MINOR, key: 'a-Moll', swing: 0.02,
     level: { groove: 0.74, build: 0.76, drop: 0.74 },
-    bridge: { sound: 'shaker', rows: ['.3.5.3.5.3.5.3.5', '..6..5..6..5..6.', '6756875667568756', '87568756875.....'], order: { intro: '..01....', break: '.....101', build: '01010123' } },
-    kick: { f: 55, top: 204, drive: 3.1, decay: 0.19, click: 0.55, tone: 2800 }, rumble: 0.32, roll: 1,
+    kick: { f: 55, top: 204, drive: 3.1, decay: 0.19, click: 0.55, tone: 2800 }, rumble: 0.32, roll: 2,
     hats: { c: ['2.4.2.4.2.4.2.54', '2.43..5.2.43..52'], o: ['..7...7...7...7.'], r: ['5.2.5...5.2.5...'] },
     clap: ['....5.......6...', '....5.......6..3'],
     perc: [['shaker', '.4.7.4.7.4.7.4.7', -0.4], ['rim', ['...6.....5.....4', '...6.....5...4..'], 0.4], ['doum', ['......5.......4.', '......5....4..4.'], -0.2]],
@@ -221,7 +220,6 @@ export const TRACKS = [
       order: { groove: '........01010101', break: '01', build: '01', drop: '01' } },
     pad: { oct: 12, bars: 2, chords: [[0, 7, 15, 22], [0, 7, 14, 22], [-4, 3, 10, 19], [-2, 5, 12, 19]], drop: '....xxxx....xxxx' }, lead: 'organ',
     second: {
-      bridge: { order: { break: '.............101' } },
       layers: { break: ['bass', 'stab', 'pad'], build: ['bass', 'seq', 'stab', 'pad'] },
       kicks: { rows: ['9...9...9...9...', '9...9...9...9.7.', '9..9..9...9.....'], order: { drop: '00010001000100012222000100010001', outro: '00010001' } },
       bass: { rows: [
@@ -612,7 +610,7 @@ export const TRACKS = [
 ];
 export const SECTIONS = {
   intro: { name: 'Intro', bars: 8, layers: ['kick', 'bass', 'hats', 'perc'] },
-  groove: { name: 'Groove', bars: 16, layers: ['kick', 'bass', 'hats', 'perc', 'brk', 'seq', 'stab'] },
+  groove: { name: 'Groove', bars: 24, layers: ['kick', 'bass', 'hats', 'perc', 'brk', 'seq', 'stab'] },
   break: { name: 'Pause', bars: 8, layers: ['seq', 'stab', 'pad'] },
   build: { name: 'Aufbau', bars: 8, layers: ['seq', 'stab', 'pad'] },
   drop: { name: 'Drop', bars: 32, layers: ['kick', 'bass', 'hats', 'perc', 'brk', 'seq', 'stab', 'pad'] },

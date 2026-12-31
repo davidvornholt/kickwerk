@@ -39,7 +39,7 @@ export const drawStage = (canvas, view, analyser, full, target, current) => {
     c.fillStyle = color;
     c.globalAlpha = full ? 0.8 : 0.22;
     for (let i = 0; i < n; i++) {
-      const bin = Math.floor(1.6 * (430 ** (i / n)));
+      const bin = Math.floor(1.6 * 430 ** (i / n));
       const v = (spectrum[bin] / 255) ** 1.8;
       const bh = v * h * (full ? 0.3 : 0.95);
       c.fillRect((i * w) / n + 1, h - bh, w / n - 2 * dpr, bh);
@@ -80,7 +80,10 @@ export const drawStage = (canvas, view, analyser, full, target, current) => {
   for (let i = sparks.length - 1; i >= 0; i--) {
     const s = sparks[i];
     const a = (now - s.t) / 1000;
-    if (a > 1.8) { sparks.splice(i, 1); continue; }
+    if (a > 1.8) {
+      sparks.splice(i, 1);
+      continue;
+    }
     const drag = (1 - Math.exp(-2.2 * a)) / 2.2;
     c.globalAlpha = 1 - a / 1.8;
     c.fillStyle = s.col;

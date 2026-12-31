@@ -21,11 +21,13 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
 
   const load = (i) => {
     if (loaded.has(i)) return Promise.resolve(loaded.get(i));
-    const job = Promise.all([...STEMS, 'lead'].map(async (id) => {
-      const r = await fetch(`set/${tracks[i].file}-${id}.opus`);
-      if (!r.ok) throw new Error(`${tracks[i].file}-${id}: ${r.status}`);
-      return [id, await ctx.decodeAudioData(await r.arrayBuffer())];
-    })).then((list) => {
+    const job = Promise.all(
+      [...STEMS, 'lead'].map(async (id) => {
+        const r = await fetch(`set/${tracks[i].file}-${id}.opus`);
+        if (!r.ok) throw new Error(`${tracks[i].file}-${id}: ${r.status}`);
+        return [id, await ctx.decodeAudioData(await r.arrayBuffer())];
+      }),
+    ).then((list) => {
       const buffers = Object.fromEntries(list);
       loaded.set(i, buffers);
       return buffers;
@@ -94,7 +96,10 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
     return {
       speed: (x, at) => src.playbackRate.setValueAtTime(x, at),
       // Seconds between two beats at the original speed, `n` beats after the start.
-      beat: (n) => { const k = Math.min(n >> 2, bars.length - 2); return (bars[k + 1] - bars[k]) / 4; },
+      beat: (n) => {
+        const k = Math.min(n >> 2, bars.length - 2);
+        return (bars[k + 1] - bars[k]) / 4;
+      },
       tail: tracks[i].lead.apart,
       // When the lead comes from elsewhere in the track, it lingers a bar without its low end.
       fadeInto(at, bar) {
@@ -152,7 +157,16 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
   };
 
   return {
-    tracks, load, keep, play, release, fadeOut, thinOut, drumsOnly, lead, LOOP,
+    tracks,
+    load,
+    keep,
+    play,
+    release,
+    fadeOut,
+    thinOut,
+    drumsOnly,
+    lead,
+    LOOP,
     ready: (i) => loaded.has(i) && !(loaded.get(i) instanceof Promise),
     barCount: (i) => tracks[i].bars.length - 1,
     barLength: (i, bar) => tracks[i].bars[bar + 1] - tracks[i].bars[bar],

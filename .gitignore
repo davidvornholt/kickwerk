@@ -1,3 +1,4 @@
 .DS_Store
-public/set/
-public/waves/
+public/set
+public/waves
+node_modules/

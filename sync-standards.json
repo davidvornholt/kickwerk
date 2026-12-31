@@ -1,0 +1,76 @@
+{
+  "upstream": "github:davidvornholt/standards",
+  "seedDir": "template",
+  "payloads": {
+    "core": {
+      "agents": "agents-md/core.md",
+      "seeds": [".github/settings.local.json", "secrets/ci.example.yaml"],
+      "paths": [
+        "sync-standards.json",
+        ".agents/skills/ci-pipelines",
+        ".agents/skills/declarative-infra",
+        ".agents/skills/issues",
+        ".agents/skills/prs",
+        ".agents/skills/review-fix",
+        ".agents/skills/secrets-and-config",
+        ".agents/skills/standards-sync",
+        ".claude/skills",
+        ".github/actions/sops-secret",
+        ".github/actions/test-results-store",
+        ".github/settings.json",
+        ".github/workflows/standards.yml",
+        ".github/workflows/standards-auto-merge.yml",
+        ".github/workflows/standards-sync.yml"
+      ]
+    },
+    "bun": {
+      "agents": "agents-md/bun.md",
+      "seeds": ["."],
+      "paths": [
+        ".agents/skills/database",
+        ".agents/skills/nextjs",
+        ".agents/skills/screenshots-in-prs",
+        ".agents/skills/ux-ui",
+        ".mise/config.toml",
+        "biome.base.jsonc",
+        "biome-plugins/no-error-in-place-of-data.grit",
+        "biome-plugins/no-open-server-function.grit",
+        "biome-plugins/no-pool-without-error-handler.grit",
+        "biome-plugins/no-process-time-zone.grit",
+        "biome-plugins/no-request-url-origin.grit",
+        "biome-plugins/no-sibling-feature-imports.grit",
+        "biome-plugins/no-tailwind-palette-classes.grit",
+        "biome-plugins/no-unasserted-accessibility-scan.grit",
+        "biome-plugins/no-uncancellable-request.grit",
+        "biome-plugins/no-unlogged-recovery.grit",
+        "biome-plugins/no-unread-query-error.grit",
+        "justfile",
+        "secrets.just",
+        "nix/standards-bun.nix",
+        "nix/bun-archives.json",
+        "nix/package-source.nix",
+        "nix/package-source-check.nix",
+        "nix/bun-lock-deps.nix",
+        ".github/dependabot.yml",
+        ".github/actions/app-release",
+        "packages/typescript-config",
+        "packages/browser-testing"
+      ]
+    }
+  },
+  "addons": {
+    "failing-writes": {
+      "paths": ["packages/failing-writes"]
+    },
+    "pr-preview": {
+      "paths": [
+        ".github/actions/pr-preview-config",
+        ".github/actions/pr-preview-ssh",
+        ".github/pr-preview-buildkit",
+        ".github/pr-preview-smoke",
+        ".github/workflows/pr-preview-build.yml",
+        ".github/workflows/pr-preview-deploy.yml"
+      ]
+    }
+  }
+}

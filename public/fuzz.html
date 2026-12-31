@@ -1,13 +1,16 @@
 <!doctype html><script type="module">
 import { createEngine } from './engine.js';
+import { TRACKS } from './tracks.js';
+
 const q = new URLSearchParams(location.search);
 const seed0 = Number(q.get('seed') ?? 1), out = [];
 try {
-  const { tracks } = await (await fetch('set/index.json')).json();
+  // The recordings are private, so a fresh checkout has none.
+  const index = await fetch('set/index.json');
+  const tracks = index.ok ? (await index.json()).tracks : [];
   let x = seed0; const r = () => ((x = (x * 48271) % 2147483647) / 2147483647);
-  let last = null;
   const ctx = new OfflineAudioContext(2, 48000, 48000);
-  const e = createEngine(ctx, { onStep: (t, s) => { if (s.s === 0) last = { t, s }; } });
+  const e = createEngine(ctx, {});
   const { st } = e; const set = e.attachSet(tracks); set.keep = () => {};
   const real = fetch; window.fetch = (u, o) => (String(u).endsWith('.opus') ? Promise.resolve(new Response('')) : real(u, o));
   const buf = ctx.createBuffer(2, 48000, 48000);
@@ -15,23 +18,23 @@ try {
   for (let i = 0; i < tracks.length; i++) await set.load(i);
   const bad = (w) => { out.push(`${w} at ${JSON.stringify(st)} after ${log.slice(-6).join(' | ')}`); };
   const log = [];
-  e.startDeck(0, 0.05);
-  let t = 0.05, state = '', since = 0;
+  const begin = (at) => (tracks.length ? e.startDeck(Math.floor(r() * tracks.length), at) : e.start(at));
+  begin(0.05);
+  let t = 0.05, since = 0;
   const seen = {};
   let ends = 0;
   for (let n = 0; n < Number(q.get('n') ?? 4000) && out.length < 5; n++) {
     t += 0.5; e.tick(t);
-    if (!st.playing) { ends += 1; e.startDeck(Math.floor(r() * tracks.length), t + 0.05); e.tick(t + 0.1); }
+    if (!st.playing) { ends += 1; begin(t + 0.05); e.tick(t + 0.1); }
     if (!(st.next >= t) || st.next > t + 1) { bad('stuck clock ' + st.next + ' ' + t); break; }
     if (!(st.bpm > 100 && st.bpm < 200)) { bad('bpm ' + st.bpm); break; }
     if (st.section === 'mix' && !st.mix) bad('stale mix');
-    const now = st.deck ? 'd' + st.deck.i : 't' + st.track + st.section;
     if (st.mix) { if (++since > 160) { bad('endless mix'); since = 0; } } else since = 0;
     seen[st.section] = (seen[st.section] ?? 0) + 1;
     const p = r();
     const say = (w, f) => { log.push(w + '@' + n); f(); };
-    if (p < 0.03) { const i = Math.floor(r() * 9); say('deck' + i, () => e.deck(i)); }
-    else if (p < 0.05) { const i = Math.floor(r() * 9); say('track' + i, () => e.track(i)); }
+    if (p < 0.03) { const i = Math.floor(r() * tracks.length); if (tracks.length) say('deck' + i, () => e.deck(i)); }
+    else if (p < 0.05) { const i = Math.floor(r() * TRACKS.length); say('track' + i, () => e.track(i)); }
     else if (p < 0.09) { const s = ['groove', 'break', 'build', 'drop'][Math.floor(r() * 4)]; say(s, () => e.section(s)); }
     else if (p < 0.12) say('cancel', () => e.cancel());
     else if (p < 0.14) say('seek', () => e.seek(r() < 0.5 ? -4 : 4));
