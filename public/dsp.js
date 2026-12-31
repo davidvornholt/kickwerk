@@ -53,6 +53,28 @@ const render = (sr, dur, fn, peak = 0.95) => {
   return out;
 };
 
+// The same skin struck near the centre (doum) or the rim (tek).
+// The centre excites the low mode, the rim favours the shorter, higher modes.
+export const darbuka = (sr, rim = false) => {
+  const r = rng(rim ? 19 : 23);
+  const slap = biquad('bp', rim ? 4300 : 2100, 0.9, sr);
+  const modes = rim
+    ? [[310, 0.35, 0.045], [529, 0.8, 0.042], [837, 0.48, 0.03], [1230, 0.4, 0.022]]
+    : [[156, 1, 0.14], [248, 0.55, 0.08], [343, 0.34, 0.05], [597, 0.15, 0.02]];
+  return render(sr, 0.55, (t) => {
+    const u = t + 0.002 * (1 - Math.exp(-t / 0.009));
+    const skin = modes.reduce((v, [f, a, d]) => v + a * Math.sin(TAU * f * u) * Math.exp(-t / d), 0);
+    const hand = slap(2 * r() - 1) * (rim ? 3.9 : 2.2) * Math.exp(-t / 0.015);
+    return Math.tanh(1.3 * (skin + hand));
+  });
+};
+
+export const shaker = (sr) => {
+  const r = rng(33);
+  const sand = biquad('hp', 4900, 0.8, sr);
+  return render(sr, 0.18, (t) => sand(r() * 2 - 1) * Math.min(1, t / 0.021) * Math.exp(-t / 0.033));
+};
+
 export const kick = (sr, { f = 46, top = 190, sweep = 0.032, decay = 0.26, drive = 2.5, click = 0.5, tone = 2600 }) => {
   let ph = 0;
   const r = rng(7);

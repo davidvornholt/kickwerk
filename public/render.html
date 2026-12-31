@@ -1,5 +1,6 @@
 <!doctype html><meta charset="utf-8"><title>render</title><script type="module">
 import { createEngine } from './engine.js';
+import { JOURNEY } from './tracks.js';
 const q = new URLSearchParams(location.search);
 const post = (n, b) => fetch('/render/' + n, { method: 'POST', body: b });
 const log = [];
@@ -7,10 +8,8 @@ try {
   const id = q.get('id'), dur = Number(q.get('dur') ?? 60), sr = 48000;
   const ctx = new OfflineAudioContext(2, sr * dur, sr);
   const e = createEngine(ctx, { onStep: (t, s) => { if (s.s === 0) log.push([+t.toFixed(4), s.track, s.section, s.bar, +s.bpm.toFixed(2)]); }, onHit: (t, k, v) => { if (k !== 'kick') log.push([+t.toFixed(4), k, v]); } });
-  for (let i = 1; i <= 10; i++) { const r = await fetch(`voice/${i}.wav`); if (r.ok) e.words[i] = await ctx.decodeAudioData(await r.arrayBuffer()); }
-  const y = await fetch('voice/year.wav'); if (y.ok) e.words.year = await ctx.decodeAudioData(await y.arrayBuffer());
   e.st.track = Number(q.get('track') ?? 0);
-  if (q.get('section')) { e.st.section = q.get('section'); }
+  if (q.get('section')) { e.st.section = q.get('section'); e.st.journey = JOURNEY.indexOf(e.st.section); }
   if (q.get('midnight')) e.armMidnight(Number(q.get('midnight')));
   if (q.get('hard')) e.hardness(Number(q.get('hard')));
   if (q.has('deck')) {

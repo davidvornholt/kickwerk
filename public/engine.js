@@ -9,20 +9,25 @@ const TRIM = { kick: 0.86, bass: 0.9, hats: 2.3, perc: 1.55, brk: 1.15, seq: 1.7
 
 // Synth sounds. env is the filter's movement: it jumps to `peak` and falls to `sus` within `fd` seconds.
 const SYNTHS = {
+  // Short FM strike with a long, hollow tail.
+  tube: { osc: [['sine', 0, 0.85], ['triangle', -1200, 0.25]], fm: 3.68, q: 2, base: 650, peak: 4400, fd: 0.13, a: 0.002, d: 0.24, s: 0.13, r: 0.26, gain: 0.4, rev: 0.57, dly: 0.52 },
+  reed: { osc: [['sawtooth', 5, 0.44], ['square', -4, 0.23], ['triangle', -1200, 0.42]], q: 1.5, base: 690, peak: 1850, fd: 0.1, a: 0.007, d: 0.26, s: 0.42, r: 0.09, gain: 0.31, rev: 0.26, dly: 0.35, bend: -1.6, bendTime: 0.024 },
+  swell: { osc: [['sawtooth', -10, 0.32], ['sawtooth', 8, 0.36], ['sawtooth', 3, 0.27], ['triangle', -1200, 0.22]], wide: 0.78, q: 1.2, base: 1650, peak: 4400, fd: 0.38, a: 0.042, d: 0.47, s: 0.63, r: 0.27, gain: 0.31, rev: 0.46, dly: 0.17 },
+  haze: { osc: [['sawtooth', -10, 0.31], ['sawtooth', 12, 0.34], ['triangle', 0, 0.33], ['sawtooth', 1205, 0.13]], wide: 0.73, q: 0.5, base: 890, peak: 2100, fd: 0.27, a: 0.028, d: 0.36, s: 0.48, r: 0.32, gain: 0.235, rev: 0.44, dly: 0.22 },
+  tine: { osc: [['sine', 0, 0.9], ['sine', 1203, 0.28], ['triangle', -7, 0.18]], fm: 2, q: 1, base: 850, peak: 3800, fd: 0.11, a: 0.006, d: 0.37, s: 0.24, r: 0.34, gain: 0.3, rev: 0.36, dly: 0.53 },
+  reese: { osc: [['sawtooth', 1215, 0.4], ['sawtooth', 1182, 0.4], ['sine', 0, 0.85]], q: 4, base: 255, peak: 1300, fd: 0.26, a: 0.009, d: 0.38, s: 0.64, r: 0.065, gain: 0.46, drive: 2.3 },
+  pulse: { osc: [['sine', 0, 0.85], ['square', -2, 0.2], ['sawtooth', 1206, 0.35]], q: 3.5, base: 150, peak: 740, fd: 0.06, a: 0.003, d: 0.17, s: 0.58, r: 0.037, gain: 0.54, drive: 1.9 },
   pluck: { osc: [['sawtooth', 0, 0.5], ['square', 6, 0.35], ['sine', -1200, 0.3]], q: 5, base: 260, peak: 3400, fd: 0.13, a: 0.002, d: 0.22, s: 0.12, r: 0.12, gain: 0.3, rev: 0.25, dly: 0.45 },
   organ: { osc: [['sine', 0, 0.6], ['sine', 1200, 0.45], ['sine', 1902, 0.25], ['square', 0, 0.12]], q: 1, base: 900, peak: 2600, fd: 0.12, a: 0.002, d: 0.2, s: 0.45, r: 0.07, gain: 0.34, rev: 0.12, dly: 0.25 },
   hoover: { osc: [['sawtooth', -14, 0.4], ['sawtooth', 13, 0.4], ['square', -1200, 0.35], ['sawtooth', 1207, 0.2]], q: 2, base: 900, peak: 4200, fd: 0.2, a: 0.004, d: 0.3, s: 0.75, r: 0.12, gain: 0.26, rev: 0.22, dly: 0.2, bend: 5, drive: 2.5 },
   saw: { osc: [['sawtooth', -19, 0.2], ['sawtooth', -11, 0.22], ['sawtooth', -4, 0.24], ['sawtooth', 5, 0.24], ['sawtooth', 12, 0.22], ['sawtooth', 20, 0.2], ['sawtooth', -1200, 0.16]], q: 0.8, base: 1800, peak: 8200, fd: 0.3, a: 0.004, d: 0.4, s: 0.75, r: 0.2, gain: 0.3, rev: 0.3, dly: 0.25, wide: 0.7 },
-  arp: { osc: [['sawtooth', -7, 0.45], ['sawtooth', 8, 0.45]], q: 3, base: 500, peak: 5200, fd: 0.09, a: 0.002, d: 0.14, s: 0.08, r: 0.08, gain: 0.26, rev: 0.25, dly: 0.35, wide: 0.5 },
-  candy: { osc: [['square', 0, 0.35], ['sine', 1200, 0.4], ['sawtooth', 9, 0.18]], q: 2, base: 1400, peak: 4200, fd: 0.08, a: 0.002, d: 0.16, s: 0.35, r: 0.1, gain: 0.19, rev: 0.2, dly: 0.3, bend: -0.5 },
-  acid: { osc: [['sawtooth', 0, 0.8]], q: 9, base: 230, peak: 2600, fd: 0.16, a: 0.002, d: 0.3, s: 0.6, r: 0.06, gain: 0.24, rev: 0.12, dly: 0.25, drive: 4 },
+  acid: { osc: [['sawtooth', 0, 0.6], ['triangle', 0, 0.42]], q: 0.8, base: 180, peak: 880, fd: 0.105, a: 0.004, d: 0.21, s: 0.48, r: 0.05, gain: 0.265, rev: 0.14, dly: 0.23, drive: 1.65 },
+  drift: { osc: [['triangle', -6, 0.56], ['sawtooth', 6, 0.38], ['square', -1200, 0.11]], q: 0.5, base: 390, peak: 1380, fd: 0.145, a: 0.008, d: 0.23, s: 0.4, r: 0.1, gain: 0.31, rev: 0.25, dly: 0.39, wide: 0.5 },
   rave: { osc: [['sawtooth', -9, 0.35], ['sawtooth', 9, 0.35], ['square', 1200, 0.15]], q: 2, base: 700, peak: 5600, fd: 0.14, a: 0.002, d: 0.2, s: 0.25, r: 0.12, gain: 0.2, rev: 0.4, dly: 0.35, wide: 0.5 },
   dub: { osc: [['sawtooth', -8, 0.4], ['sawtooth', 8, 0.4]], q: 3.5, base: 320, peak: 1700, fd: 0.16, a: 0.003, d: 0.2, s: 0.12, r: 0.2, gain: 0.24, rev: 0.6, dly: 0.7, wide: 0.6 },
   sub: { osc: [['sine', 0, 0.9], ['triangle', 0, 0.35]], q: 0.7, base: 260, peak: 420, fd: 0.1, a: 0.004, d: 0.2, s: 0.8, r: 0.03, gain: 0.62, drive: 1.6 },
   roll: { osc: [['sawtooth', 0, 0.5], ['square', -5, 0.3], ['sine', 0, 0.55]], q: 4, base: 170, peak: 950, fd: 0.09, a: 0.003, d: 0.12, s: 0.55, r: 0.025, gain: 0.5, drive: 1.6 },
   grit: { osc: [['sawtooth', -6, 0.5], ['sawtooth', 7, 0.5], ['sine', -1200, 0.5]], q: 3, base: 280, peak: 1700, fd: 0.13, a: 0.002, d: 0.2, s: 0.7, r: 0.03, gain: 0.34, drive: 5 },
-  donk: { osc: [['sine', 0, 0.9], ['square', 0, 0.22]], q: 3, base: 300, peak: 3800, fd: 0.06, a: 0.001, d: 0.12, s: 0.25, r: 0.04, gain: 0.55, drive: 2.5, bend: 12, bendTime: 0.03 },
-  lead: { osc: [['sawtooth', -9, 0.3], ['sawtooth', 9, 0.3], ['sawtooth', 0, 0.3], ['square', 1200, 0.12]], q: 1, base: 2400, peak: 8500, fd: 0.25, a: 0.006, d: 0.3, s: 0.8, r: 0.12, gain: 0.43, rev: 0.35, dly: 0.2, wide: 0.4 },
 };
 // For playing along: soft sounds that stay behind the track.
 Object.assign(SYNTHS, {
@@ -33,7 +38,7 @@ Object.assign(SYNTHS, {
 export const LEADS = { soft: 'Weich', glass: 'Glas', air: 'Fläche', organ: 'Orgel' };
 
 const parseRow = (row) =>
-  row.trim().split(/\s+/).map((x) => (x === '.' ? null : { n: Number.parseInt(x, 10), acc: x.includes('!'), slide: x.includes('~') }));
+  row.trim().split(/\s+/).map((x) => (x === '.' ? null : { n: Number.parseInt(x, 10), acc: x.includes('!'), slide: x.includes('~'), steps: Number(x.split(':')[1] ?? 0) }));
 const rowCache = new Map();
 const notes = (row) => rowCache.get(row) ?? rowCache.set(row, parseRow(row)).get(row);
 const at = (list, i) => list[i % list.length];
@@ -137,7 +142,6 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   live.connect(meters.live);
   const deckOut = gain(1, autoHP); // recordings are already mastered, so they skip `pre`
   deckOut.connect(throwSend);
-  const voice = gain(1.3, pre);
 
   // Rumble: the kick through a dark room, distorted, and pushed away while the kick plays.
   const rumbleGain = gain(0, layers.bass);
@@ -156,15 +160,16 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     ride: toBuf(dsp.hat(sr, { decay: 0.3, k: 2.3, hp: 4800, mix: 0.75, seed: 4, dur: 1.2 })),
     clap: toBuf(dsp.clap(sr)), snare: toBuf(dsp.snare(sr)), ghost: toBuf(dsp.snare(sr, { f: 210, noise: 0.5, decay: 0.05 })),
     bkick: toBuf(dsp.kick(sr, { f: 62, top: 180, decay: 0.09, drive: 2.4, click: 0.8, tone: 3800 })),
+    doum: toBuf(dsp.darbuka(sr)), tek: toBuf(dsp.darbuka(sr, true)), shaker: toBuf(dsp.shaker(sr)),
+    tick: toBuf(dsp.clang(sr, { f: 392, ratio: 2.67, index: 4, decay: 0.067 })),
     tom: toBuf(dsp.tom(sr)), rim: toBuf(dsp.rim(sr)), clang: toBuf(dsp.clang(sr)), clangLow: toBuf(dsp.clang(sr, { f: 170, ratio: 2.76, index: 5, decay: 0.16 })),
     crash: toBuf(dsp.crash(sr)), impact: toBuf(dsp.impact(sr)), bell: toBuf(dsp.bell(sr)),
     fire1: toBuf(dsp.firework(sr, 1)), fire2: toBuf(dsp.firework(sr, 2)), fire3: toBuf(dsp.firework(sr, 3)),
     noise: toBuf(Float32Array.from({ length: sr * 2 }, ((r) => () => r() * 2 - 1)(dsp.rng(77)))),
     kicks: TRACKS.map((t) => toBuf(dsp.kick(sr, t.kick))),
   };
-  const words = {}; // spoken countdown, set by the app
 
-  const play = (buf, t, vol, dest, { rate = 1, pan = 0, rev = 0, dly = 0 } = {}) => {
+  const play = (buf, t, vol, dest, { rate = 1, pan = 0, rev = 0, dly = 0, offset = 0 } = {}) => {
     const s = ctx.createBufferSource();
     s.buffer = buf;
     s.playbackRate.value = rate;
@@ -179,7 +184,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     tail.connect(dest);
     if (rev) tail.connect(gain(rev, reverbIn));
     if (dly) tail.connect(gain(dly, delayIn));
-    s.start(t);
+    s.start(t, offset);
     return s;
   };
 
@@ -187,7 +192,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   const driveFor = (k) => drives.get(k) ?? drives.set(k, dsp.curve((x) => Math.tanh(k * x) / Math.tanh(k))).get(k);
 
   // Plays one note. Without `dur` it sounds until the returned stop() is called.
-  const tone = (name, midi, t, dest, { dur, vel = 0.8, open = 0.5, pan = 0, from, send = 1, q = 0, bend } = {}) => {
+  const tone = (name, midi, t, dest, { dur, vel = 0.8, open = 0.5, pan = 0, from, send = 1, bend } = {}) => {
     const p = SYNTHS[name];
     const f = hz(midi);
     const amp = ctx.createGain();
@@ -198,7 +203,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     const o = 0.35 + open * 1.5;
     const lo = clamp(p.base * o, 60, 15000);
     const hi = clamp(p.peak * o * (0.6 + vel * 0.5), 80, 18000);
-    const lp = filter('lowpass', hi, p.q * (1 + q));
+    const lp = filter('lowpass', hi, p.q);
     lp.frequency.setValueAtTime(hi, t);
     lp.frequency.setTargetAtTime(lo, t + p.a, p.fd / 1.6);
     let node = lp;
@@ -229,6 +234,17 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
         osc.frequency.setValueAtTime(f * 2 ** (p.bend / 12), t);
         osc.frequency.exponentialRampToValueAtTime(f, t + (p.bendTime ?? 0.045));
       } else osc.frequency.value = f;
+      if (p.fm && i === 0) {
+        const mod = ctx.createOscillator();
+        mod.frequency.value = f * p.fm;
+        const depth = gain(0, osc.frequency);
+        depth.gain.setValueAtTime(f * (0.6 + 4 * open) * vel, t);
+        depth.gain.exponentialRampToValueAtTime(0.01 * f, t + 0.18);
+        if (bend) bend.connect(mod.detune);
+        mod.connect(depth);
+        mod.start(t);
+        oscs.push(mod);
+      }
       if (bend) bend.connect(osc.detune);
       const og = gain(g);
       osc.connect(og);
@@ -264,15 +280,15 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     return { stop };
   };
 
-  const pad = (chord, base, t, dur, bright) => {
+  const pad = (chord, base, t, dur, bright, vol = 0.075) => {
     const lp = filter('lowpass', 300, 1.2);
     lp.frequency.setValueAtTime(260 + 300 * bright, t);
     lp.frequency.linearRampToValueAtTime(500 + 3200 * bright, t + dur * 0.6);
     lp.frequency.linearRampToValueAtTime(400 + 1500 * bright, t + dur + 0.5);
     const g = gain(0, layers.pad);
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.075, t + Math.min(0.9, dur * 0.3));
-    g.gain.setValueAtTime(0.075, t + dur);
+    g.gain.linearRampToValueAtTime(vol, t + Math.min(0.9, dur * 0.3));
+    g.gain.setValueAtTime(vol, t + dur);
     g.gain.linearRampToValueAtTime(0, t + dur + 0.7);
     lp.connect(g);
     g.connect(gain(0.7, reverbIn));
@@ -384,7 +400,8 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     st.bars = SECTIONS[section]?.bars ?? 16;
     const T = TRACKS[st.track];
     const len = (60 / st.bpm) * 4;
-    pre.gain.setTargetAtTime({ intro: 0.66, groove: 0.7, outro: 0.68 }[section] ?? 0.8, t, 0.004);
+    const level = T.level?.[section] ?? { intro: 0.66, groove: 0.7, outro: 0.68 }[section] ?? 0.8;
+    pre.gain.setTargetAtTime(level, t, 0.004);
     autoHP.frequency.cancelScheduledValues(t);
     autoHP.frequency.setTargetAtTime(10, t, 0.003);
     rumbleGain.gain.setTargetAtTime(['intro', 'groove', 'drop', 'outro'].includes(section) ? T.rumble * 0.5 : 0, t, 0.05);
@@ -402,7 +419,11 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
       autoHP.frequency.setValueAtTime(20, t);
       autoHP.frequency.exponentialRampToValueAtTime(260, t + len * 7.9);
     }
-    if (section === 'countdown') riser(t + len * 8, len * 8);
+    if (section === 'countdown') {
+      const start = Math.max(t, st.midnight - 16);
+      const duration = st.midnight - start - 0.45;
+      if (duration > 0.1) riser(start, duration);
+    }
   };
 
   const setTrack = (i, t) => {
@@ -419,29 +440,29 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     return { intro: 0.2, groove: 0.2 + 0.35 * x, break: 0.15 + 0.35 * x, build: 0.3 + 0.7 * x, drop: 0.62 + 0.2 * x + wave, outro: 0.3, wait: 0.2, countdown: 0.2 + 0.7 * x }[st.section];
   };
 
-  const melodyAt = (T, step) => {
-    let pos = 0;
-    for (const [n, beats] of T.melody) {
-      if (pos === step) return { n, beats };
-      pos += beats * 4;
-      if (pos > step) return null;
-    }
-    return null;
+  // Each digit selects one bar of a part. Dots leave space for the other parts.
+  const rowAt = (part, sec, bar) => {
+    const reprise = sec === 'drop' && st.journey === JOURNEY.lastIndexOf('drop');
+    const order = (reprise && part.order?.reprise) || part.order?.[sec];
+    if (!order) return at(part.rows, bar);
+    const i = at(order, bar);
+    return i === '.' ? null : part.rows[Number(i)];
   };
 
   const drums = (T, sec, bar, s, t, d6) => {
     const inDrop = sec === 'drop';
     const lastBar = (bar % 8 === 7 && sec !== 'intro') || bar === st.bars - 1;
-    const fill = lastBar ? 1 + ((bar >> 3) + st.track + st.pass) % 4 : 0;
+    const fill = lastBar && !T.fills ? 1 + ((bar >> 3) + st.track + st.pass) % 4 : 0;
     const swing = s % 2 ? T.swing * d6 : 0;
     const human = () => 0.88 + rand() * 0.24;
     const cut = fill && s >= 8 && fill !== 3;
 
     // Kick
-    const broken = T.brokenGroove && (sec === 'groove' || (inDrop && bar % 16 < 8));
+    const broken = T.kicks ? rowAt(T.kicks, sec, bar)
+      : (sec === 'groove' || (inDrop && bar % 16 < 8)) && T.brokenGroove;
     if (!cut) {
-      if (broken) {
-        if (T.brokenGroove[s] > '0') kickAt(t, T.brokenGroove[s] / 9);
+      if (broken || T.kicks) {
+        if (broken?.[s] > '0') kickAt(t + (T.kicks ? swing : 0), broken[s] / 9);
       } else if (s % 4 === 0) kickAt(t);
     } else if (fill === 1 && s === 8) kickAt(t);
     if (fill === 3 && s >= 12) kickAt(t, 0.55 + (s - 12) * 0.12);
@@ -458,7 +479,14 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     const cl = at(T.clap, bar)[s];
     if (cl > '0' && (sec === 'groove' ? bar >= 4 : inDrop)) play(kit.clap, t, 0.31 * (cl / 9), layers.perc, { rev: 0.12 });
     if (!(sec === 'intro' && bar < 4)) {
-      for (const [name, row, pan] of T.perc) if (row[s] > '0') play(kit[name], t + swing, 0.34 * (row[s] / 9) * human(), layers.perc, { pan, rev: 0.1, dly: name === 'rim' ? 0.12 : 0.04, rate: name === 'tom' && s > 10 ? 1.25 : 1 });
+      for (const [name, rows, pan] of T.perc) {
+        const row = Array.isArray(rows) ? at(rows, bar) : rows;
+        if (row[s] > '0') play(kit[name], t + swing, 0.34 * (row[s] / 9) * human(), layers.perc, { pan, rev: 0.1, dly: name === 'rim' ? 0.12 : 0.04, rate: name === 'tom' && s > 10 ? 1.25 : 1 });
+      }
+    }
+    if (lastBar && T.fills) {
+      const [name, row] = at(T.fills, (bar >> 3) + st.journey);
+      if (row[s] > '0') play(kit[name], t + swing, 0.36 * (row[s] / 9), layers.perc, { rate: 1.4 - (s - 8) * 0.075, rev: 0.25, dly: 0.17, pan: (s - 12) / 8 });
     }
     if (fill) {
       if ((fill === 1 || fill === 4) && s >= 10) play(kit.snare, t, 0.2 + (s - 10) * 0.05, layers.perc, { rev: 0.1 });
@@ -475,7 +503,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     }
   };
 
-  const harmony = (T, src, bar) => {
+  const harmony = (src, bar) => {
     const len = src.bars ?? 1;
     return src.chords[Math.floor(bar / len) % src.chords.length];
   };
@@ -484,58 +512,70 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     const inDrop = sec === 'drop';
     const open = openness(bar + s / 16);
     const on = (id) => (SECTIONS[sec]?.layers ?? ['pad']).includes(id);
-    const follow = T.stab.bars ? harmony(T, T.stab, bar)[0] : 0;
-    const cut = bar % 8 === 7 && s >= 12 && inDrop;
+    const cut = bar % 8 === 7 && s >= 12 && (inDrop || (sec === 'build' && T.bridge));
+    const swung = t + (s % 2 ? T.swing * d6 : 0);
 
     if (T.bass && on('bass') && st.mix?.n !== OVERLAP - 1 && !(sec === 'intro' && bar < 4) && !cut) {
       const n = at(notes(at(T.bass.rows, bar)), s);
       if (n) {
-        let m = T.root + T.bass.oct + n.n + (T.bass.follow ? follow : 0);
+        let m = T.root + T.bass.oct + n.n + (T.bass.follow ? harmony(T.stab, bar)[0] : 0);
         if (m > T.root + T.bass.oct + 7 && T.bass.follow) m -= 12;
-        tone(T.bass.sound, m, t, layers.bass, { dur: d6 * 0.8, vel: n.acc ? 0.95 : 0.72, open: 0.25 + open * 0.55 });
-      }
-    }
-
-    if (T.melody && (inDrop || sec === 'groove' || sec === 'break' || sec === 'build')) {
-      const pos = bar * 16 + s;
-      const n = melodyAt(T, pos % 256);
-      const quiet = !inDrop;
-      if (n && !(sec === 'build')) {
-        const dur = n.beats * 4 * d6 * 0.92;
-        tone(quiet ? 'organ' : 'lead', 60 + n.n, t, layers.seq, { dur, vel: quiet ? 0.65 : 0.95, open: 0.5 + open * 0.4 });
-        if (inDrop) tone('lead', 72 + n.n, t, layers.seq, { dur, vel: bar >= 16 ? 0.7 : 0.4, open: 0.6 });
-      }
-    } else if (T.seq && on('seq') && !(sec === 'groove' && bar < 4) && !(sec === 'break' && bar >= 4 && bar < 6) && !cut) {
-      const q = T.seq;
-      const pos = bar * 16 + s;
-      const row = notes(at(q.rows, inDrop || sec === 'groove' ? bar >> (q.len === 64 ? 2 : 1) : 0));
-      const n = row[pos % q.len];
-      if (n) {
-        const prev = row[(pos - 1 + q.len) % q.len];
-        const jump = sec !== 'break' && q.sound === 'acid' && rand() < 0.02 ? 12 : 0;
-        const chord = q.chordal && harmony(T, T.stab, bar);
-        const m = T.root + q.oct + (chord ? chord[n.n % 4] + 12 * Math.floor(n.n / 4) : n.n) + jump;
-        const v = { acid: 0.75, hoover: 0.62, arp: 0.6, candy: 0.8, pluck: 0.75, organ: 0.85 }[q.sound] ?? 0.7;
-        tone(q.sound, m, t, layers.seq, {
-          dur: d6 * (n.slide ? 1.05 : q.sound === 'hoover' ? 1.7 : 0.7), vel: v * (n.acc ? 1.2 : 0.85), open: q.sound === 'acid' ? open * 1.15 : open,
-          pan: q.sound === 'pluck' || q.sound === 'arp' ? 0.35 * Math.sin(pos * 0.7) : 0,
-          from: n.slide && prev ? T.root + q.oct + prev.n : undefined, q: q.sound === 'acid' && n.acc ? 0.35 : 0,
+        tone(T.bass.sound, m, T.bass.swing ? swung : t, layers.bass, {
+          dur: d6 * (n.steps || 0.8), from: n.slide ? T.root + T.bass.oct : undefined,
+          vel: n.acc ? 0.95 : 0.72, open: 0.25 + open * 0.55,
         });
       }
     }
 
-    if (on('stab') && !(sec === 'groove' && bar < 8) && !cut) {
-      const v = at(T.stab.rows, bar)[s];
-      if (v > '0') {
-        const chord = harmony(T, T.stab, bar);
-        for (const c of chord) tone(T.stab.sound, T.root + T.stab.oct + 12 + c, t, layers.stab, { dur: d6 * (T.stab.sound === 'saw' ? 2.8 : 1), vel: (v / 9) * (inDrop ? 0.62 : 0.5), open: open * 0.95, send: sec === 'break' ? 1.3 : 0.7 });
+    const q = T.seq;
+    if (q && on('seq') && !cut) {
+      const pos = bar * 16 + s;
+      let pattern;
+      if (q.order) pattern = rowAt(q, sec, bar);
+      else if (!(sec === 'groove' && bar < 4) && !(sec === 'break' && bar >= 4 && bar < 6)) {
+        pattern = at(q.rows, inDrop || sec === 'groove' ? bar >> 1 : 0);
+      }
+      const row = pattern && notes(pattern);
+      const n = row?.[pos % q.len];
+      if (n) {
+        const prev = row[(pos - 1 + q.len) % q.len];
+        const m = T.root + q.oct + n.n;
+        const v = q.vel ?? { acid: 0.75, hoover: 0.62, pluck: 0.75, organ: 0.85 }[q.sound] ?? 0.7;
+        const sweep = q.sweep ? q.sweep * Math.sin(pos * Math.PI / 32) : 0;
+        tone(q.sound, m, q.order ? swung : t, layers.seq, {
+          dur: d6 * (n.steps || (n.slide ? 1.05 : q.sound === 'hoover' ? 1.7 : 0.7)),
+          vel: v * (n.acc ? 1.2 : 0.85), open: Math.max(0, open + sweep),
+          pan: (q.pan ?? (q.sound === 'pluck' ? 0.35 : 0)) * Math.sin(pos * 0.7),
+          from: n.slide && prev ? T.root + q.oct + prev.n : undefined,
+        });
       }
     }
 
-    if ((on('pad') || sec === 'wait' || sec === 'countdown') && s === 0) {
-      const p = T.pad;
-      if (bar % p.bars === 0) pad(harmony(T, p, bar), T.root + p.oct + (sec === 'wait' ? 0 : 12), t, d6 * 16 * p.bars, inDrop ? 0.25 : open);
+    if (on('stab') && (T.stab.order || sec !== 'groove' || bar >= 8) && !cut) {
+      const v = rowAt(T.stab, sec, bar)?.[s];
+      if (v > '0') {
+        const chord = harmony(T.stab, bar);
+        for (const c of chord) tone(T.stab.sound, T.root + T.stab.oct + 12 + c, t, layers.stab, { dur: d6 * (T.stab.steps ?? 1), vel: (v / 9) * (inDrop ? 0.62 : 0.5), open: open * 0.95, send: sec === 'break' ? 1.3 : 0.7 });
+      }
     }
+
+    if (on('pad') && s === 0) {
+      const counting = sec === 'countdown';
+      const p = counting ? T.countdown : T.pad;
+      if (bar % p.bars || (inDrop && p.drop && at(p.drop, bar / p.bars) === '.')) return;
+      const end = (counting || (sec === 'build' && T.bridge)) && bar + p.bars === st.bars;
+      const duration = d6 * 16 * p.bars - (end ? 1.15 : 0);
+      pad(harmony(p, bar), T.root + p.oct + (sec === 'wait' ? 0 : 12), t, duration, inDrop ? 0.25 : open, p.vol);
+    }
+  };
+
+  const bridge = (T, sec, bar, s, t) => {
+    const v = rowAt(T.bridge, sec, bar)?.[s];
+    if (!(v > '0')) return;
+    const build = sec === 'build';
+    play(kit[T.bridge.sound], t + (s % 2 ? T.swing * 15 / st.bpm : 0), 0.32 * (v / 9), layers.perc, {
+      rate: build ? 0.84 + 0.5 * (bar + s / 16) / st.bars : 0.84, rev: 0.35, dly: build ? 0.08 : 0.26,
+    });
   };
 
   const roll = (T, bar, s, t, total) => {
@@ -544,6 +584,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
       if (s % 4 === 0) kickAt(t, 0.75);
       return;
     }
+    if (T.bridge) return;
     const every = left > 4 ? 4 : left > 2 ? 2 : 1;
     if (left === 1 && s >= 12) return;
     if (s % every === 0) play(kit.snare, t, 0.1 + 0.26 * ((bar + s / 16) / total), layers.perc, { rate: 0.95 + 0.25 * ((bar + s / 16) / total), rev: 0.12 });
@@ -553,25 +594,26 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   // The countdown runs at 120 bpm, where one second is exactly two beats.
   const countdown = (bar, s, t) => {
     const pos = bar * 16 + s;
-    if (s % 4 === 0 && bar < 12) kickAt(t, 0.35 + bar * 0.03);
-    if (pos % 8 === 0) play(kit.rim, t, 0.2, fx, { rev: 0.4 });
-    if (bar >= 8) {
-      const every = bar < 12 ? 4 : bar < 14 ? 2 : 1;
-      if (s % every === 0 && pos < 248) play(kit.snare, t, 0.06 + 0.016 * (bar - 8), layers.perc, { rev: 0.15 });
-    }
     const left = (256 - pos) / 8;
-    if (Number.isInteger(left) && left <= 10) {
-      play(kit.bell, t, 0.16, fx, { rate: 1, rev: 0.2 });
-      if (words[left]) play(words[left], t, 0.95, voice, { rev: 0.06 });
+    if (left > 10) {
+      if (s % 4 === 0) kickAt(t, 0.35 + bar * 0.03);
+      if (s % 8 === 0) play(kit.rim, t, 0.2, fx, { rev: 0.4 });
+    } else if (Number.isInteger(left)) {
+      // The drum carries across the room, the short strike marks its exact onset.
+      play(kit.doum, t, 0.66, fx, { rate: 0.84, rev: 0.17 });
+      play(kit.tick, t, 0.4, fx, { rev: 0.18 });
       onHit(t, 'count', left);
     }
-    if (pos === 252) tone('lead', 60, t, layers.seq, { dur: 0.45, vel: 0.9, open: 0.7 });
+    if (bar >= 8 && pos < 248) {
+      const every = bar < 12 ? 4 : bar < 14 ? 2 : 1;
+      if (s % every === 0 && !Number.isInteger(left)) play(kit.ghost, t, 0.06 + 0.016 * (bar - 8), layers.perc, { rate: 0.9 + (bar - 8) * 0.08, rev: 0.15 });
+    }
   };
 
   const midnightHit = (t) => {
-    fireworks(t + 0.1, 12);
-    for (let i = 0; i < 5; i++) play(kit.bell, t + i * (60 / TRACKS[st.track].bpm) * 4, 0.45, fx, { rate: i % 2 ? 0.75 : 1, rev: 0.4 });
-    if (words.year) play(words.year, t + (60 / TRACKS[st.track].bpm) * 8, 1, voice, { rev: 0.2 });
+    // Start at the burst so the launch whistles don't cover the chord.
+    for (let i = 0; i < 3; i++) play(kit[`fire${i + 1}`], t + 0.4 + i * 0.82, 0.2, fx, { offset: 0.75, pan: i % 2 ? 0.7 : -0.6, rev: 0.4 });
+    play(kit.bell, t, 0.27, fx, { rev: 0.4 });
     onHit(t, 'midnight');
   };
 
@@ -579,6 +621,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
     const T = TRACKS[st.track];
     const s = st.step % 16;
     const bar = st.step >> 4;
+    if (T.bridge?.order[st.section] && !st.mix) bridge(T, st.section, bar, s, t);
     const d6 = 60 / st.bpm / 4;
     if (!st.mix && ['intro', 'groove', 'drop', 'outro'].includes(st.section)) drums(T, st.section, bar, s, t, d6);
     if (!st.mix && st.section === 'build') roll(T, bar, s, t, st.bars);
@@ -870,15 +913,18 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
       if (m !== null && !st.phase && st.next >= m - 92) st.phase = 'wait';
       if (st.phase === 'wait' && st.next >= m - 32 - 1e-6) {
         st.phase = 'count';
-        endMix(m - 32);
-        if (st.deck) leaveDeck(m - 32, 0.5);
-        st.next = m - 32;
+        // When armed late, join the next eighth of a second. Never replay elapsed hits.
+        const skipped = clamp(Math.ceil((st.next - (m - 32)) * 8 - 1e-6), 0, 256);
+        st.next = m - 32 + skipped / 8;
+        endMix(st.next);
+        if (st.deck) leaveDeck(st.next, 0.5);
         st.bpm = 120;
         st.target = 120;
         if (st.track !== TRACKS.length - 1) setTrack(TRACKS.length - 1, st.next);
         st.target = 120;
         setSpace(st.next);
         enter('countdown', st.next);
+        st.step = skipped;
       }
       if (st.phase === 'count' && st.step >= 256) {
         st.phase = null;
@@ -942,7 +988,7 @@ export const createEngine = (ctx, { onStep = () => {}, onHit = () => {} } = {}) 
   };
 
   return {
-    st, user, mutes, words, analyser, meters, live, tick,
+    st, user, mutes, analyser, meters, live, tick,
     start(t) {
       setTrack(st.track, t);
       st.bpm = st.target;
