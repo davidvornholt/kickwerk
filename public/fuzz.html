@@ -1,37 +1,125 @@
 <!doctype html><script type="module">
 import { createEngine } from './engine.js';
+import { TRACKS } from './tracks.js';
+
 const q = new URLSearchParams(location.search);
 const seed0 = Number(q.get('seed') ?? 1), out = [];
 try {
-  const { tracks } = await (await fetch('set/index.json')).json();
+  // The recordings are private, so a fresh checkout gets five made-up ones.
+  const index = await fetch('set/index.json');
+  const madeUp = (i) => {
+    const bars = (n) => Array.from({ length: n + 1 }, (_, k) => 0.05 + k * (1.6 + i * 0.03));
+    const parts = [['intro', 0], ['groove', 8], ['break', 16 + i * 4], ['build', 24 + i * 4], ['drop', 32 + i * 4]].slice(i % 2);
+    return { file: `t${i}`, name: `T${i}`, root: 60 + i, scale: [0, 2, 3, 5, 7, 8, 10], bars: bars(52 + i * 4), parts, entry: i % 2 ? 8 : 0, lead: { bars: bars(9), apart: i > 2 }, follows: i === 2 };
+  };
+  const five = [0, 1, 2, 3, 4].map(madeUp);
+  const tracks = index.ok ? (await index.json()).tracks : five;
   let x = seed0; const r = () => ((x = (x * 48271) % 2147483647) / 2147483647);
-  let last = null;
   const ctx = new OfflineAudioContext(2, 48000, 48000);
-  const e = createEngine(ctx, { onStep: (t, s) => { if (s.s === 0) last = { t, s }; } });
-  const { st } = e; const set = e.attachSet(tracks); set.keep = () => {};
+  const e = createEngine(ctx, {});
+  const { st } = e; const set = e.attachSet(tracks);
   const real = fetch; window.fetch = (u, o) => (String(u).endsWith('.opus') ? Promise.resolve(new Response('')) : real(u, o));
   const buf = ctx.createBuffer(2, 48000, 48000);
   ctx.decodeAudioData = async () => buf;
-  for (let i = 0; i < tracks.length; i++) await set.load(i);
+
+  // Lets loading go on, which a timer would do too slowly
+  const { port1, port2 } = new MessageChannel();
+  const pause = () => new Promise((done) => { port1.onmessage = done; port2.postMessage(0); });
+  // Bugs that were there once
+  const scene = async (what, first, play) => {
+    const hits = [], engine = createEngine(ctx, { onHit: (t, name) => hits.push(name) }), recorded = engine.attachSet(five);
+    let now = 0.05;
+    const run = async (seconds, until = () => false) => {
+      for (const end = now + seconds; now < end && !until(); now += 0.2) { engine.tick(now + 0.2); for (let i = 0; i < 4; i++) await pause(); }
+    };
+    if (first === null) engine.start(0.05);
+    else { await recorded.load(first); engine.startDeck(first, 0.05); }
+    let fine;
+    try { fine = await play(engine, run, recorded, hits); } catch (err) { fine = false; out.push(String(err)); }
+    if (!fine) out.push('scene failed: ' + what);
+  };
+  await scene('a jump during the ending', 0, async (g, run) => {
+    g.seek(40); await run(1); g.finish(); await run(30, () => g.ending < 5); g.seek(4); await run(30);
+    return g.st.playing && Number.isFinite(g.st.next);
+  });
+  await scene('the next recording after a transition was taken back', 0, async (g, run, recorded) => {
+    g.deck(3); await run(4, () => g.st.mix); g.cancel(); await run(4);
+    return !g.st.mix && recorded.ready(1);
+  });
+  await scene('a recording chosen while the tempo changes', 0, async (g, run) => {
+    g.deck(4); await run(40, () => g.st.section === 'mix'); g.deck(2); await run(40, () => g.st.deck?.i === 2);
+    return g.st.deck?.i === 2;
+  });
+  await scene('a part of the recording that has just ended', null, async (g, run) => {
+    g.section('drop', 32, 0); await run(20);
+    return g.st.playing && g.st.section === 'drop';
+  });
+  await scene('letting go right before the end', null, async (g, run) => {
+    g.kick(true); await run(3); g.finish(); g.hurry(); g.kick(false); await run(4);
+    return !g.st.playing && !g.holds.kick;
+  });
+  await scene('the end during a transition', null, async (g, run) => {
+    g.track(3); await run(4, () => g.st.mix); g.finish(); g.hurry(); await run(2.5);
+    return !g.st.playing;
+  });
+  await scene('the count after the countdown was taken back', null, async (g, run, _, hits) => {
+    g.armMidnight(40); await run(60, () => hits.includes('count')); g.disarm(); hits.length = 0; await run(12);
+    return !hits.includes('count') && g.st.section === 'drop';
+  });
+  await scene('a track chosen during the countdown', null, async (g, run) => {
+    g.armMidnight(40); await run(30); g.track(2); await run(13);
+    return g.st.section === 'drop' && !g.st.mix && g.st.track === TRACKS.length - 1;
+  });
+  await scene('another choice in the middle of a transition', 0, async (g, run) => {
+    g.track(3); await run(10, () => g.st.mix?.n === 3); g.track(5); await run(30, () => g.st.track === 3 && !g.st.mix);
+    if (g.st.track !== 3) return false;
+    await run(30, () => g.st.track === 5);
+    return g.st.track === 5;
+  });
+  await scene('a part asked for at once during a transition', null, async (g, run) => {
+    g.track(3); await run(10, () => g.st.mix?.n === 3); g.section('drop'); g.hurry(); await run(6);
+    return g.st.track === 3 && g.st.section === 'drop';
+  });
+  await scene('the outro chosen with the chain on', null, async (g, run) => {
+    g.st.chain = true; g.section('outro', 8); g.hurry(); await run(5);
+    return g.st.mix?.track === 1;
+  });
+  await scene('a new countdown during the old one', null, async (g, run) => {
+    g.armMidnight(40); await run(20); g.disarm(); g.armMidnight(9000); await run(5);
+    return !g.st.phase && g.st.next < 40;
+  });
+  await scene('the place among the recordings after leaving one at once', 1, async (g, run) => {
+    g.track(2); g.hurry(); await run(4);
+    return g.st.deck === null && g.st.resume === 2;
+  });
+  await scene('a jump into the outro with the chain on', null, async (g, run) => {
+    g.st.chain = true; g.seek(139); await run(3);
+    return g.st.mix?.track === 1;
+  });
   const bad = (w) => { out.push(`${w} at ${JSON.stringify(st)} after ${log.slice(-6).join(' | ')}`); };
   const log = [];
-  e.startDeck(0, 0.05);
-  let t = 0.05, state = '', since = 0;
+  const begin = async (at) => {
+    if (r() < 0.3) { st.section = 'intro'; st.journey = 0; return e.start(at); }
+    const i = Math.floor(r() * tracks.length); await set.load(i); e.startDeck(i, at);
+  };
+  await begin(0.05);
+  let t = 0.05, since = 0, waited = 0;
   const seen = {};
   let ends = 0;
   for (let n = 0; n < Number(q.get('n') ?? 4000) && out.length < 5; n++) {
     t += 0.5; e.tick(t);
-    if (!st.playing) { ends += 1; e.startDeck(Math.floor(r() * tracks.length), t + 0.05); e.tick(t + 0.1); }
+    if (!st.playing) { ends += 1; await begin(t + 0.05); e.tick(t + 0.1); }
     if (!(st.next >= t) || st.next > t + 1) { bad('stuck clock ' + st.next + ' ' + t); break; }
     if (!(st.bpm > 100 && st.bpm < 200)) { bad('bpm ' + st.bpm); break; }
     if (st.section === 'mix' && !st.mix) bad('stale mix');
-    const now = st.deck ? 'd' + st.deck.i : 't' + st.track + st.section;
     if (st.mix) { if (++since > 160) { bad('endless mix'); since = 0; } } else since = 0;
+    if (st.queueDeck !== null || st.queueTrack !== null) { if (++waited > 160) { bad('a chosen track never comes'); waited = 0; } } else waited = 0;
+    if (Object.values(e.holds).some(Boolean) && !st.playing) bad('held after the end');
     seen[st.section] = (seen[st.section] ?? 0) + 1;
     const p = r();
     const say = (w, f) => { log.push(w + '@' + n); f(); };
-    if (p < 0.03) { const i = Math.floor(r() * 9); say('deck' + i, () => e.deck(i)); }
-    else if (p < 0.05) { const i = Math.floor(r() * 9); say('track' + i, () => e.track(i)); }
+    if (p < 0.03) { const i = Math.floor(r() * tracks.length); if (tracks.length) say('deck' + i, () => e.deck(i)); }
+    else if (p < 0.05) { const i = Math.floor(r() * TRACKS.length); say('track' + i, () => e.track(i)); }
     else if (p < 0.09) { const s = ['groove', 'break', 'build', 'drop'][Math.floor(r() * 4)]; say(s, () => e.section(s)); }
     else if (p < 0.12) say('cancel', () => e.cancel());
     else if (p < 0.14) say('seek', () => e.seek(r() < 0.5 ? -4 : 4));
@@ -41,8 +129,12 @@ try {
     else if (p < 0.162) say('finish', () => { e.finish(); });
     else if (p < 0.166) say('hits', () => { for (const h of ['crash', 'clap', 'roll', 'stab']) e.hit(h); const on = r() < 0.5; e.kick(on); e.stutter(on); e.gate(on); });
     else if (p < 0.17 && log.length) { const l = log.at(-1).split('@')[0]; const m = l.match(/^(deck|track)(\d+)$/); if (m) say(l, () => e[m[1]](Number(m[2]))); }
+    else if (p < 0.172) say('stop', () => e.stop());
+    else if (p < 0.174 && st.midnight === null) say('arm', () => e.armMidnight(t + 40 + 80 * r()));
+    else if (p < 0.1755) say('disarm', () => e.disarm());
+    else if (p < 0.178 && st.phase) say('correct', () => e.armMidnight(st.midnight + 4 * r() - 2));
     if (e.pending && e.ending === null && !st.mix && st.queueDeck === null && st.queueTrack === null && st.queueSection === null) bad('pending without reason');
-    await null;
+    await pause();
   }
   out.push('done ' + seed0 + ' ' + JSON.stringify(seen) + ' ops ' + log.length + ' ends ' + ends);
 } catch (err) { out.push(String(err.stack)); }

@@ -21,17 +21,19 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
 
   const load = (i) => {
     if (loaded.has(i)) return Promise.resolve(loaded.get(i));
-    const job = Promise.all([...STEMS, 'lead'].map(async (id) => {
-      const r = await fetch(`set/${tracks[i].file}-${id}.opus`);
-      if (!r.ok) throw new Error(`${tracks[i].file}-${id}: ${r.status}`);
-      return [id, await ctx.decodeAudioData(await r.arrayBuffer())];
-    })).then((list) => {
+    const job = Promise.all(
+      [...STEMS, 'lead'].map(async (id) => {
+        const r = await fetch(`set/${tracks[i].file}-${id}.opus`);
+        if (!r.ok) throw new Error(`${tracks[i].file}-${id}: ${r.status}`);
+        return [id, await ctx.decodeAudioData(await r.arrayBuffer())];
+      }),
+    ).then((list) => {
       const buffers = Object.fromEntries(list);
-      loaded.set(i, buffers);
+      if (loaded.get(i) === job) loaded.set(i, buffers); // unless it isn't wanted any more
       return buffers;
     });
     loaded.set(i, job);
-    job.catch(() => loaded.delete(i));
+    job.catch(() => loaded.get(i) === job && loaded.delete(i));
     return job;
   };
 
@@ -43,9 +45,9 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
   // Drums and bass end on the beat; the melody overlaps, so that no jump cuts a note off.
   const release = (t, fade) => {
     for (const { id, src, g, gone } of sources) {
-      if (gone) continue;
       const f = fade ?? (id === 'melody' ? 0.35 : 0.008);
-      g.gain.setValueAtTime(1, t);
+      if (gone) g.gain.cancelAndHoldAtTime(t);
+      else g.gain.setValueAtTime(1, t);
       g.gain.linearRampToValueAtTime(0, t + f);
       src.stop(t + f + 0.01);
     }
@@ -58,8 +60,9 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
       s.gone = true;
       if (echo) {
         const send = ctx.createGain();
+        send.gain.value = 0;
         send.gain.setValueAtTime(0, t);
-        send.gain.linearRampToValueAtTime(0.35, t + fade * 0.7);
+        send.gain.linearRampToValueAtTime(0.35 * levels[id], t + fade * 0.7);
         s.src.connect(send);
         send.connect(echo);
       }
@@ -88,13 +91,16 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
     src.connect(low);
     low.connect(g);
     g.connect(gains.drums);
-    src.start(t, bars[0]);
+    src.start(t, bars[0] + Math.max(0, ctx.currentTime - t));
     src.onended = () => g.disconnect();
     let over = false;
     return {
       speed: (x, at) => src.playbackRate.setValueAtTime(x, at),
       // Seconds between two beats at the original speed, `n` beats after the start.
-      beat: (n) => { const k = Math.min(n >> 2, bars.length - 2); return (bars[k + 1] - bars[k]) / 4; },
+      beat: (n) => {
+        const k = Math.min(n >> 2, bars.length - 2);
+        return (bars[k + 1] - bars[k]) / 4;
+      },
       tail: tracks[i].lead.apart,
       // When the lead comes from elsewhere in the track, it lingers a bar without its low end.
       fadeInto(at, bar) {
@@ -123,7 +129,8 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
   const lead = (i) => ({ tempo: 960 / (tracks[i].lead.bars[8] - tracks[i].lead.bars[4]) });
 
   // `into` is how much of the bar has already passed, from 0 to 1.
-  const play = (i, bar, t, into = 0) => {
+  const play = (i, bar, due, into = 0) => {
+    const t = Math.max(due, ctx.currentTime); // when the page was blocked, it joins later in the bar
     release(t);
     const buffers = loaded.get(i);
     const { bars } = tracks[i];
@@ -141,7 +148,7 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
         low.connect(g);
       } else src.connect(g);
       g.connect(gains[id]);
-      src.start(t, bars[bar] + into * (bars[bar + 1] - bars[bar]));
+      src.start(t, bars[bar] + into * (bars[bar + 1] - bars[bar]) + t - due);
       src.onended = () => g.disconnect();
       sources.push({ id, src, g, low });
     }
@@ -152,7 +159,16 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
   };
 
   return {
-    tracks, load, keep, play, release, fadeOut, thinOut, drumsOnly, lead, LOOP,
+    tracks,
+    load,
+    keep,
+    play,
+    release,
+    fadeOut,
+    thinOut,
+    drumsOnly,
+    lead,
+    LOOP,
     ready: (i) => loaded.has(i) && !(loaded.get(i) instanceof Promise),
     barCount: (i) => tracks[i].bars.length - 1,
     barLength: (i, bar) => tracks[i].bars[bar + 1] - tracks[i].bars[bar],

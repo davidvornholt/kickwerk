@@ -1,0 +1,31 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.5.15/schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  // .github/settings.json is synced from davidvornholt/standards, which formats it at
+  // its own line width, and `standards check` already rejects any local edit.
+  "files": { "includes": ["**", "!.github/settings.json"] },
+  // The sync copies this action verbatim from standards. Check it with the upstream format.
+  "overrides": [
+    // Note rows stay on one line, so that the patterns of a track can be read as a table.
+    { "includes": ["public/tracks.js"], "formatter": { "enabled": false } },
+    {
+      "includes": [".github/actions/test-results-store/server.ts"],
+      "formatter": { "lineWidth": 80 },
+      "javascript": { "formatter": { "quoteStyle": "single" } }
+    }
+  ],
+  "formatter": { "indentStyle": "space", "lineWidth": 200 },
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      // The page has no forms that a button could submit.
+      "a11y": { "useButtonType": "off" },
+      "complexity": { "noImportantStyles": "off" },
+      // The stylesheet follows the page from top to bottom.
+      "style": { "noDescendingSpecificity": "off" },
+      // Short arrow functions run for their effect, such as `(n) => n.stop()`.
+      "suspicious": { "noAssignInExpressions": "off", "useIterableCallbackReturn": "off" }
+    }
+  },
+  "javascript": { "globals": ["Bun"], "formatter": { "quoteStyle": "single" } }
+}

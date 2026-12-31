@@ -4,22 +4,35 @@ import { barsOf, JOURNEY, LAYERS, SECTIONS } from './tracks.js';
 const RATE = 150; // frames a second in the .peaks files
 // What each byte of a frame shows: the layers of the synths, or the recordings' three stems by frequency.
 const lane = (id, name, color, channel) => ({ id, name, color, channel });
-const OWN = [...LAYERS, { id: 'fx', name: 'Effekte' }].map(({ id, name }) => lane(id, name, id,
-  ['rumble', 'bass'].includes(id) ? 'bass' : ['seq', 'hook', 'stab', 'pad'].includes(id) ? 'melody' : id === 'fx' ? null : 'drums'));
+const OWN = [...LAYERS, { id: 'fx', name: 'Effekte' }].map(({ id, name }) =>
+  lane(id, name, id, ['rumble', 'bass'].includes(id) ? 'bass' : ['seq', 'hook', 'stab', 'pad'].includes(id) ? 'melody' : id === 'fx' ? null : 'drums'),
+);
 const RECORDED = [
-  lane('kick', 'Kick', 'kick', 'drums'), lane('snare', 'Snare', 'perc', 'drums'), lane('hats', 'Hi-Hats', 'hats', 'drums'),
-  lane('sub', 'Subbass', 'rumble', 'bass'), lane('bass', 'Bass', 'bass', 'bass'),
-  lane('low', 'Synth tief', 'stab', 'melody'), lane('mid', 'Synth Mitte', 'seq', 'melody'), lane('high', 'Synth hoch', 'hook', 'melody'),
+  lane('kick', 'Kick', 'kick', 'drums'),
+  lane('snare', 'Snare', 'perc', 'drums'),
+  lane('hats', 'Hi-Hats', 'hats', 'drums'),
+  lane('sub', 'Subbass', 'rumble', 'bass'),
+  lane('bass', 'Bass', 'bass', 'bass'),
+  lane('low', 'Synth tief', 'stab', 'melody'),
+  lane('mid', 'Synth Mitte', 'seq', 'melody'),
+  lane('high', 'Synth hoch', 'hook', 'melody'),
 ];
-OWN.forEach((l, i) => { l.at = i; });
-RECORDED.forEach((l, i) => { l.at = i; });
+OWN.forEach((l, i) => {
+  l.at = i;
+});
+RECORDED.forEach((l, i) => {
+  l.at = i;
+});
 const sizes = new Map();
-export const lanesOf = (track) => sizes.get(track) ?? sizes.set(track, track.bars ? RECORDED
-  : OWN.filter(({ id }) => id === 'brk' ? track.brk || track.second?.brk : id === 'hook' ? track.hook || track.second?.hook : true)).get(track);
+export const lanesOf = (track) =>
+  sizes.get(track) ??
+  sizes.set(track, track.bars ? RECORDED : OWN.filter(({ id }) => (id === 'brk' ? track.brk || track.second?.brk : id === 'hook' ? track.hook || track.second?.hook : true))).get(track);
 const bytes = (track) => (track.bars ? RECORDED : OWN).length;
 export const RULER = 17; // height of the bar numbers
 const css = getComputedStyle(document.documentElement);
-const color = Object.fromEntries(['kick', 'rumble', 'bass', 'hats', 'perc', 'brk', 'seq', 'hook', 'stab', 'pad', 'fx', 'melody', 'signal', 'glass-text', 'glass-dim'].map((n) => [n, css.getPropertyValue(`--${n}`)]));
+const color = Object.fromEntries(
+  ['kick', 'rumble', 'bass', 'hats', 'perc', 'brk', 'seq', 'hook', 'stab', 'pad', 'fx', 'melody', 'signal', 'glass-text', 'glass-dim'].map((n) => [n, css.getPropertyValue(`--${n}`)]),
+);
 const HEAD = 0.36; // where the playhead stands
 const past = []; // levels of the synths, which have no recording to draw from
 const FONT = "'TeX Gyre Heros', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif";
@@ -84,7 +97,7 @@ export const drawWave = (canvas, track, bar, peaks, levels, playing, now, barMs)
         const z = Math.max(a + 1, Math.floor(seconds(track, pos + step / perBar) * RATE));
         let v = 0;
         for (let i = a; i < z; i++) v = Math.max(v, peaks[i * row + at] ?? 0);
-        const y = Math.max(dpr, (v / 255) ** 1.3 * size * 0.92 * (levels.off?.[id] ? 0 : levels[channel] ?? 1));
+        const y = Math.max(dpr, (v / 255) ** 1.3 * size * 0.92 * (levels.off?.[id] ? 0 : (levels[channel] ?? 1)));
         const px = head + (pos - bar) * perBar;
         c.globalAlpha = px < head ? 0.5 : 1;
         c.fillRect(px, mid - y / 2, step - dpr, y);
@@ -221,6 +234,13 @@ export const drawSpectrum = (canvas, analyser) => {
   c.font = `${10 * dpr}px ${FONT}`;
   c.textBaseline = 'alphabetic';
   c.fillStyle = color['glass-dim'];
-  for (const [f, text] of [[50, '50'], [200, '200'], [1000, '1k'], [5000, '5k'], [12000, '12k']]) c.fillText(text, left + (Math.log(f / LOW) / Math.log(HIGH / LOW)) * BANDS * width, h - 6 * dpr);
+  for (const [f, text] of /** @type {[number, string][]} */ ([
+    [50, '50'],
+    [200, '200'],
+    [1000, '1k'],
+    [5000, '5k'],
+    [12000, '12k'],
+  ]))
+    c.fillText(text, left + (Math.log(f / LOW) / Math.log(HIGH / LOW)) * BANDS * width, h - 6 * dpr);
   c.fillText('Frequenzen in Hz', left, 12 * dpr);
 };
