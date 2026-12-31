@@ -40,13 +40,56 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
     for (const i of loaded.keys()) if (!wanted.includes(i)) loaded.delete(i);
   };
 
-  const release = (t, fade = 0.008) => {
-    for (const { src, g } of sources) {
+  // Drums and bass end on the beat; the melody overlaps, so that no jump cuts a note off.
+  const release = (t, fade) => {
+    for (const { id, src, g, gone } of sources) {
+      if (gone) continue;
+      const f = fade ?? (id === 'melody' ? 0.35 : 0.008);
       g.gain.setValueAtTime(1, t);
-      g.gain.linearRampToValueAtTime(0, t + fade);
-      src.stop(t + fade + 0.01);
+      g.gain.linearRampToValueAtTime(0, t + f);
+      src.stop(t + f + 0.01);
     }
     sources = [];
+  };
+  // Takes one stem out of the playing track, on request into an echo.
+  const fadeOut = (id, t, fade, echo) => {
+    for (const s of sources) {
+      if (s.id !== id || s.gone) continue;
+      s.gone = true;
+      if (echo) {
+        const send = ctx.createGain();
+        send.gain.setValueAtTime(0, t);
+        send.gain.linearRampToValueAtTime(0.7, t + fade * 0.7);
+        s.src.connect(send);
+        send.connect(echo);
+      }
+      s.g.gain.setValueAtTime(1, t);
+      s.g.gain.linearRampToValueAtTime(0, t + fade);
+      s.src.stop(t + fade + 0.01);
+    }
+  };
+  // The drums of track `i` on their own, for a transition. The caller sets their speed beat by beat.
+  const drumsOnly = (i, t) => {
+    const src = ctx.createBufferSource();
+    src.buffer = loaded.get(i).drums;
+    const g = ctx.createGain();
+    src.connect(g);
+    g.connect(gains.drums);
+    src.start(t, tracks[i].bars[tracks[i].beat]);
+    src.onended = () => g.disconnect();
+    let over = false;
+    return {
+      speed: (x, at) => src.playbackRate.setValueAtTime(x, at),
+      // Seconds between two beats at the original speed, `n` beats after the start.
+      beat: (n) => { const b = tracks[i].bars; const k = tracks[i].beat + (n >> 2); return (b[k + 1] - b[k]) / 4; },
+      end(at, fade = 0.01) {
+        if (over) return;
+        over = true;
+        g.gain.setValueAtTime(1, at);
+        g.gain.linearRampToValueAtTime(0, at + fade);
+        src.stop(at + fade + 0.01);
+      },
+    };
   };
 
   // `into` is how much of the bar has already passed, from 0 to 1.
@@ -64,7 +107,7 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
       g.connect(gains[id]);
       src.start(t, bars[bar] + into * (bars[bar + 1] - bars[bar]));
       src.onended = () => g.disconnect();
-      sources.push({ src, g });
+      sources.push({ id, src, g });
     }
   };
 
@@ -73,7 +116,7 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
   };
 
   return {
-    tracks, load, keep, play, release, LOOP,
+    tracks, load, keep, play, release, fadeOut, drumsOnly, LOOP,
     ready: (i) => loaded.has(i) && !(loaded.get(i) instanceof Promise),
     barCount: (i) => tracks[i].bars.length - 1,
     barLength: (i, bar) => tracks[i].bars[bar + 1] - tracks[i].bars[bar],

@@ -24,8 +24,14 @@ try {
   if (q.has('deck')) {
     e.startDeck(Number(q.get('deck')), 0.05);
     e.hardness(Number(q.get('hard') ?? 1));
+    if (q.get('at')) e.seek(Number(q.get('at')));
     if (q.get('section')) e.section(q.get('section'));
+    if (q.has('to')) ctx.suspend(Number(q.get('when') ?? 6.25)).then(() => { q.get('to')[0] === 't' ? e.track(Number(q.get('to').slice(1))) : (e.st.queueDeck = Number(q.get('to'))); ctx.resume(); });
   } else e.start(0.05);
+  if (q.has('live')) {
+    e.liveVolume(0.4);
+    [72, 75, 79, 84, 82, 79, 75, 74].forEach((m, i) => { let n; ctx.suspend(4.25 + i).then(() => { n = e.note(q.get('live'), m, 0.72); ctx.resume(); }); ctx.suspend(4.75 + i).then(() => { n.stop(ctx.currentTime); ctx.resume(); }); });
+  }
   e.tick(1);
   // Schedule bit by bit, as the live app does, so finished notes leave the graph.
   for (let t = 0.5; t < dur; t += 0.5) ctx.suspend(t).then(() => { e.tick(t + 1); ctx.resume(); });

@@ -5,9 +5,12 @@ Usage: prepare-set.py PLAN.json STEMS_DIR BARS.npy OUT_DIR
 STEMS_DIR holds {drums,bass,other,vocals}.wav for the whole recording, such as Demucs writes them.
 BARS.npy lists the start of every 4/4 bar in seconds; Beat This! (CPJKU) finds downbeats reliably.
 PLAN.json: {"tracks": [{"file", "name", "artist", "color", "key", "root", "scale", "lead", "gain",
-"use": [[from, to, "whole" | "novocals"], ...], "parts": [["intro", seconds], ...]}]}.
+"use": [[from, to, "whole" | "novocals"], ...], "parts": [["intro", seconds], ...],
+"shift"}]}. "shift" (seconds) corrects where the kicks sit behind the bar lines.
 The stretches in "use" are joined into one track; "novocals" leaves the voice stem out. Times snap to the
 nearest bar line. Part names are those of SECTIONS in tracks.js. Needs numpy, soundfile and ffmpeg.
+
+"entry" (seconds, optional) is where the track comes in after a transition.
 
 Writes three stems per track and <file>.peaks: 150 frames a second of three bytes, the levels of
 drums, bass and melody for the waveform display.
@@ -36,10 +39,11 @@ def read(stem, a, z):
 
 def cut(t):
     pieces, times, where, at = {s: [] for s in ("drums", "bass", "melody")}, [], [], EDGE
+    shift = t.get("shift", 0)
     for n, (lo, hi, how) in enumerate(t["use"]):
         a, z = snap(lo), snap(hi)
         last = n == len(t["use"]) - 1
-        start, end = bars[a] - (EDGE if n == 0 else 0), bars[z] + (1 if last else FADE)
+        start, end = bars[a] + shift - (EDGE if n == 0 else 0), bars[z] + shift + (1 if last else FADE)
         for stem, parts in pieces.items():
             y = read("other" if stem == "melody" else stem, start, end)
             if stem == "melody" and how == "whole":
@@ -62,8 +66,8 @@ def cut(t):
     for y in mix.values():
         edges = (np.arange(int(len(y) / sr * PEAKS)) * sr / PEAKS).astype(int)
         levels.append(np.maximum.reduceat(np.abs(y).max(1), edges))
-    top = max(l.max() for l in levels)
-    (out / f"{t['file']}.peaks").write_bytes((np.stack(levels, 1) / top * 255).astype("uint8").tobytes())
+    top = np.percentile(levels, 99.5)
+    (out / f"{t['file']}.peaks").write_bytes((np.minimum(np.stack(levels, 1) / top, 1) * 255).astype("uint8").tobytes())
     parts = {}
     for name, s in t["parts"]:
         for a, z, first in where:
@@ -77,9 +81,19 @@ def cut(t):
     for bar, name in sorted(parts.items()):
         if not keep or keep[-1][0] != name:
             keep.append([name, bar])
-    print(f"{t['name']}: {len(times) - 1} bars, {times[-1]:.0f} s, {240 / np.median(np.diff(times)):.1f} bpm, {keep}")
+    # The eight bars with the strongest and steadiest drums play alone while tracks change.
+    drums = levels[0] ** 2
+    at_bar = [int(b * PEAKS) for b in times]
+    level = np.array([10 * np.log10(drums[a:z].mean() + 1e-6) for a, z in zip(at_bar[:-1], at_bar[1:])])
+    score = [level[i : i + 8].mean() - 1.5 * level[i : i + 8].std() for i in range(max(1, len(level) - 8))]
+    beat = int(np.argmax(score))
+    entry = 0
+    for a, z, first in where:
+        if "entry" in t and a <= snap(t["entry"]) < z:
+            entry = first + snap(t["entry"]) - a
+    print(f"{t['name']}: entry {entry}, beat {beat}, {len(times) - 1} bars, {times[-1]:.0f} s, {240 / np.median(np.diff(times)):.1f} bpm, {keep}")
     return {**{k: t[k] for k in ("file", "name", "artist", "color", "key", "root", "lead")}, "scale": SCALES[t["scale"]],
-            "bars": [round(float(b), 5) for b in times], "parts": keep, "from": where[0][0], "to": where[-1][1]}
+            "bars": [round(float(b), 5) for b in times], "parts": keep, "entry": entry, "beat": beat, "from": where[0][0], "to": where[-1][1]}
 
 
 with ThreadPoolExecutor(3) as pool:

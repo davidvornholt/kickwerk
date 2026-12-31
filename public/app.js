@@ -298,7 +298,7 @@ $('clockout').addEventListener('change', (e) => {
 $('local').addEventListener('change', (e) => send([0xb0, 122, e.target.checked ? 0 : 127]));
 addEventListener('pagehide', () => { if ($('local').checked) send([0xb0, 122, 127]); if (clockRunning) send([0xfc]); });
 
-$('lead').innerHTML = `<option value="">Passend zum Track</option>${Object.entries(LEADS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}`;
+$('lead').innerHTML = `${Object.entries(LEADS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}`;
 
 const show = () => {
   const on = document.body.classList.toggle('show');
@@ -346,8 +346,8 @@ const noteOn = async (m, vel) => {
   keyEls.get(m)?.classList.add('down');
   if (controls(m)) return CONTROL[m]?.[1]();
   held.get(m)?.stop(ctx.currentTime);
-  const sound = $('lead').value || current().lead;
-  held.set(m, engine.note(sound, snap(m), 0.35 + 0.65 * vel, bend));
+  // Hard and gentle touches end up close together, so nothing jumps out.
+  held.set(m, engine.note($('lead').value, snap(m), 0.5 + 0.35 * vel, bend));
 };
 const noteOff = (m) => {
   keyEls.get(m)?.classList.remove('down');
@@ -499,7 +499,7 @@ const frame = () => {
   put('play', view.playing ? 'Stopp' : 'Start');
   put('now-track', T.name);
   put('now-artist', view.deck === null ? '' : T.artist);
-  put('now-section', view.playing ? (SECTIONS[view.section]?.name ?? 'Countdown') : 'Bereit');
+  put('now-section', view.playing ? (view.section === 'mix' ? 'Übergang' : (SECTIONS[view.section]?.name ?? 'Countdown')) : 'Bereit');
   put('now-bar', view.playing ? `${view.bar + 1}/${view.bars}` : '');
   put('bpm', String(Math.round(view.playing || view.deck === null ? (view.playing ? view.bpm : T.bpm) : 240 / (T.bars[1] - T.bars[0]))));
   put('key', T.key);
@@ -508,7 +508,7 @@ const frame = () => {
   put('clock-label', rehearsal ? 'Probe' : $('arm').checked ? 'bis Mitternacht' : 'Countdown aus');
   rows.forEach((r) => {
     set(r.el, 'on', r.set ? view.deck === r.i : view.deck === null && view.track === r.i);
-    set(r.el, 'next', r.set ? st?.queueDeck === r.i : st?.queueTrack === r.i);
+    set(r.el, 'next', r.set ? st?.queueDeck === r.i || (st?.mix?.deck === r.i && view.section !== 'mix') : st?.queueTrack === r.i || (st?.mix?.track === r.i && view.section !== 'mix'));
   });
   for (const id of ['groove', 'break', 'build', 'drop']) {
     set(pads[id], 'lit', view.playing && view.section === id);

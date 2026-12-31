@@ -22,11 +22,11 @@ header { background: var(--glass); color: var(--glass-text); flex: none; }
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(330px, 1fr) auto minmax(430px, 1.15fr); }
 main > section { padding: 14px 20px; min-height: 0; }
 .library { overflow: auto; padding: 0 !important; border-right: 1px solid var(--rule); }
-table { border-collapse: collapse; width: 100%; }
-td { padding: 4px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 0; }
-td:nth-child(1) { width: 34px; padding-left: 20px; color: var(--soft); }
-td:nth-child(2) { width: 42%; font-weight: 700; }
-td:nth-child(4) { width: 44px; text-align: right; }
+table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+td { padding: 5px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+td:nth-child(1) { width: 48px; text-align: right; padding-right: 10px; color: var(--soft); }
+td:nth-child(2) { width: 38%; font-weight: 700; }
+td:nth-child(4) { width: 42px; text-align: right; }
 td:nth-child(5) { width: 62px; text-align: right; padding-right: 20px; color: var(--soft); }
 tr { cursor: pointer; }
 tr:hover { background: #d6d2c7; }
