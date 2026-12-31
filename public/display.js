@@ -15,7 +15,7 @@ OWN.forEach((l, i) => { l.at = i; });
 RECORDED.forEach((l, i) => { l.at = i; });
 const sizes = new Map();
 export const lanesOf = (track) => sizes.get(track) ?? sizes.set(track, track.bars ? RECORDED
-  : OWN.filter(({ id }) => id === 'brk' ? track.brk || track.second?.brk : id === 'hook' ? track.hook : true)).get(track);
+  : OWN.filter(({ id }) => id === 'brk' ? track.brk || track.second?.brk : id === 'hook' ? track.hook || track.second?.hook : true)).get(track);
 const bytes = (track) => (track.bars ? RECORDED : OWN).length;
 export const RULER = 17; // height of the bar numbers
 const css = getComputedStyle(document.documentElement);
