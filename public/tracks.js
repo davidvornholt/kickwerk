@@ -1,4 +1,6 @@
 // Patterns: 16 steps per bar, digits are loudness (1–9), dots are rests.
+// The autopilot skips tracks marked `hard`.
+// "roll" is the number of snare-roll bars at the end of the build, by default all eight.
 // "chordal" rows count chord notes instead of semitones.
 // Note rows: semitones above the root, "!" accents a note, "~" slides into it.
 export const LAYERS = [
@@ -46,8 +48,8 @@ export const TRACKS = [
     pad: { oct: 24, bars: 4, chords: [min(0), maj(-4), maj(-2), min(0)] }, lead: 'acid',
   },
   {
-    name: 'Stahl', mood: 'Hart und industriell', color: '#e0523a', bpm: 145, root: 28, scale: PHRYGIAN, key: 'e-Phrygisch', swing: 0,
-    kick: { f: 46, top: 260, sweep: 0.04, drive: 7, decay: 0.34, click: 0.8, tone: 4200 }, rumble: 0.9,
+    name: 'Stahl', hard: true, mood: 'Hart und industriell', color: '#e0523a', bpm: 145, root: 28, scale: PHRYGIAN, key: 'e-Phrygisch', swing: 0,
+    kick: { f: 46, top: 260, sweep: 0.04, drive: 7, decay: 0.34, click: 0.8, tone: 4200 }, rumble: 0.9, roll: 2,
     hats: { c: ['4.4.4.4.4.4.4.4.', '4.4.4.4.4.4.4544'], o: ['..9...9...9...9.'], r: ['7...7...7...7...'] },
     clap: ['....9.......9...', '....9..5....9...'], perc: [['clang', '6..6..6...6..6..', -0.5], ['clangLow', '..5.....5..5....', 0.5], ['rim', '.4..4..4.4..4..4', 0.2]],
     brk: null,
@@ -58,7 +60,7 @@ export const TRACKS = [
   },
   {
     name: 'Strom', mood: 'Rollender Bass', color: '#e89a3c', bpm: 142, root: 36, scale: MINOR, key: 'c-Moll', swing: 0,
-    kick: { f: 49, top: 210, drive: 3.4, decay: 0.22, click: 0.6, tone: 3000 }, rumble: 0.35,
+    kick: { f: 49, top: 210, drive: 3.4, decay: 0.22, click: 0.6, tone: 3000 }, rumble: 0.35, roll: 1,
     hats: { c: ['3.5.3.5.3.5.3.54'], o: ['..8...8...8...8.'], r: ['7.4.7.4.7.4.7.4.'] },
     clap: ['....7.......7...'], perc: [['tom', '...4..4....4..45', 0.3], ['rim', '.....4.......4..', -0.5]],
     brk: null,
@@ -68,8 +70,8 @@ export const TRACKS = [
     pad: { oct: 12, bars: 4, chords: [min(0), maj(-4)] }, lead: 'organ',
   },
   {
-    name: 'Bruch', mood: 'Verzerrter Breakbeat', color: '#b58be0', bpm: 140, root: 31, scale: MINOR, key: 'g-Moll', swing: 0.1,
-    kick: { f: 49, top: 220, drive: 4, decay: 0.2, click: 0.7, tone: 3400 }, rumble: 0.3, brokenGroove: '9.........97....',
+    name: 'Bruch', hard: true, mood: 'Verzerrter Breakbeat', color: '#b58be0', bpm: 140, root: 31, scale: MINOR, key: 'g-Moll', swing: 0.1,
+    kick: { f: 49, top: 220, drive: 4, decay: 0.2, click: 0.7, tone: 3400 }, rumble: 0.3, roll: 2, brokenGroove: '9.........97....',
     hats: { c: ['5.4.5.4.5.4.5.4.'], o: ['......6.......6.'], r: ['6...6...6...6...'] },
     clap: ['....8.......8...'], perc: [['clangLow', '.......4......4.', 0.5]],
     brk: ['K.h.S.hsh.K.S.hs', 'K.h.S.hsh.KhS.hs', 'K.h.S.hsh.K.S.hs', 'KhKhS.hs.KhSSshS'],
@@ -90,7 +92,7 @@ export const TRACKS = [
     pad: { oct: 12, bars: 2, chords: [min(0), maj(-4), maj(3), maj(-2)] }, lead: 'saw',
   },
   {
-    name: 'Zucker', mood: 'Schnell, bunt und albern', color: '#f07ab4', bpm: 160, root: 36, scale: MAJOR, key: 'C-Dur', swing: 0,
+    name: 'Zucker', hard: true, mood: 'Schnell, bunt und albern', color: '#f07ab4', bpm: 160, root: 36, scale: MAJOR, key: 'C-Dur', swing: 0,
     kick: { f: 52, top: 260, drive: 5, decay: 0.2, click: 0.7, tone: 4000 }, rumble: 0,
     hats: { c: ['3.3.3.3.3.3.3.3.'], o: ['..9...9...9...9.'], r: ['5...5...5...5...'] },
     clap: ['....8.......8...', '....8.......8.66'], perc: [['rim', '..4..4....4..4..', 0.4]],
@@ -101,8 +103,8 @@ export const TRACKS = [
     pad: { oct: 24, bars: 1, chords: [maj(0), maj(-5), [-3, 4, 9, 12], maj(-7)] }, lead: 'candy',
   },
   {
-    name: 'Neujahr', mood: 'Auld Lang Syne', color: '#f4d35e', bpm: 140, root: 29, scale: MAJOR, key: 'F-Dur', swing: 0,
-    kick: { f: 43.65, top: 220, drive: 3.6, decay: 0.24, click: 0.6, tone: 3200 }, rumble: 0.3,
+    name: 'Neujahr', mood: 'Auld Lang Syne', color: '#f4d35e', bpm: 126, root: 29, scale: MAJOR, key: 'F-Dur', swing: 0,
+    kick: { f: 43.65, top: 190, drive: 2.2, decay: 0.22, click: 0.4, tone: 2400 }, rumble: 0.1,
     hats: { c: ['3.4.3.4.3.4.3.44'], o: ['..9...9...9...9.'], r: ['6...6...6...6...'] },
     clap: ['....8.......8...'], perc: [['rim', '...4..4...4..4..', 0.4]],
     brk: null,
@@ -115,7 +117,7 @@ export const TRACKS = [
       [12, 1.5], [9, 0.5], [9, 1], [5, 1], [7, 1.5], [5, 0.5], [7, 1], [9, 1], [5, 1.5], [2, 0.5], [2, 1], [0, 1], [5, 3], [0, 1],
     ],
     seq: null,
-    stab: { sound: 'saw', oct: 24, bars: 1, chords: [maj(0), maj(-5), maj(0), maj(5), maj(0), maj(-5), min(-3), maj(0)], rows: ['..7..7..7..7..7.'] },
+    stab: { sound: 'saw', oct: 24, bars: 1, chords: [maj(0), maj(-5), maj(0), maj(5), maj(0), maj(-5), min(-3), maj(0)], rows: ['..5..5..5..5..5.'] },
     pad: { oct: 24, bars: 1, chords: [maj(0), maj(-5), maj(0), maj(5), maj(0), maj(-5), min(-3), maj(0)] }, lead: 'saw',
   },
 ];

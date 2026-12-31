@@ -1,5 +1,6 @@
 import { createEngine, LEADS } from './engine.js';
 import { drawStage } from './stage.js';
+import { STEMS } from './set.js';
 import { LAYERS, SECTIONS, TRACKS } from './tracks.js';
 
 const $ = (id) => document.getElementById(id);
@@ -10,12 +11,13 @@ let ctx = null;
 let engine = null;
 let bend = null;
 let midi = { in: null, out: null };
+let deck = null; // the prepared recordings, if there are any on this computer
 let target = null; // wall-clock time of the drop, in ms
 let rehearsal = false; // a test run hands back to the real countdown
 let clockRunning = false;
 let clockStartAsked = false;
 const queue = []; // things to show once they are heard
-const view = { track: 0, section: null, bar: 0, s: 0, bars: 8, bpm: TRACKS[0].bpm, kick: 0, count: null, party: 0, playing: false };
+const view = { track: 0, section: null, bar: 0, s: 0, bars: 8, deck: null, bpm: TRACKS[0].bpm, kick: 0, count: null, party: 0, playing: false };
 const held = new Map();
 const sustained = new Set();
 let sustain = false;
@@ -55,8 +57,12 @@ const onStep = (t, s) => {
 };
 const onHit = (t, kind, value) => queue.push({ t, kind, value });
 
-const boot = async () => {
-  if (ctx) return ctx.resume();
+let booting = null;
+const boot = () => {
+  if (ctx?.state === 'suspended') ctx.resume();
+  return (booting ??= firstBoot());
+};
+const firstBoot = async () => {
   const began = performance.now();
   ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
   engine = createEngine(ctx, { onStep, onHit });
@@ -67,6 +73,14 @@ const boot = async () => {
   engine.liveVolume(Number($('live').value));
   engine.filter(Number($('filter').value));
   engine.space(Number($('space').value));
+  engine.hardness(Number($('hardness').value));
+  const manifest = await fetch('set/index.json').catch(() => null);
+  if (manifest?.ok) {
+    deck = engine.attachSet((await manifest.json()).tracks);
+    deck.load(0).catch(() => {});
+    buildDeck();
+    engine.hardness(Number($('hardness').value));
+  }
   window.kickwerk = { ctx, engine, view, bootMs: performance.now() - began };
   new Worker('timer.js').onmessage = pump;
   await ctx.resume();
@@ -75,11 +89,19 @@ const boot = async () => {
   }
 };
 
-const start = (track = view.track) => {
-  engine.st.track = track;
+const current = () => (view.deck === null || !deck ? TRACKS[view.track] : deck.tracks[view.deck]);
+
+const start = async (track = view.track) => {
+  if (track !== 'set') {
+    engine.st.track = track;
+    view.deck = null;
+  }
   engine.st.section = 'intro';
   engine.st.journey = 0;
-  engine.start(ctx.currentTime + 0.08);
+  if (deck && track === 'set') {
+    await deck.load(engine.st.resume);
+    engine.startDeck(engine.st.resume, ctx.currentTime + 0.08);
+  } else engine.start(ctx.currentTime + 0.08);
   view.playing = true;
   navigator.wakeLock?.request('screen').catch(() => {});
 };
@@ -135,7 +157,7 @@ const button = (parent, label, hint, key, fn, up) => {
 const keymap = new Map();
 const keyup = new Map();
 
-const chooseTrack = (i) => (engine.st.playing ? engine.track(i) : ((view.track = i), start(i)));
+const chooseTrack = (i) => (engine.st.playing ? engine.track(i) : ((startedSynth = true), (view.track = i), start(i)));
 const trackButtons = TRACKS.map((t, i) => {
   const b = button('tracks', t.name, t.mood, i + 1, () => chooseTrack(i));
   b.style.setProperty('--t', t.color);
@@ -161,6 +183,30 @@ const muteButtons = LAYERS.map((l, i) => {
   keymap.set(key.toLowerCase(), () => engine.mute(l.id));
   return button('mutes', l.name, null, key, () => engine.mute(l.id));
 });
+let deckButtons = [];
+let stemButtons = [];
+const chooseDeck = async (i) => {
+  if (engine.st.playing) await engine.deck(i);
+  else {
+    engine.st.resume = i;
+    await start('set');
+  }
+};
+const buildDeck = () => {
+  deckButtons = deck.tracks.map((t, i) => {
+    const b = button('set', t.name, t.mood, null, () => chooseDeck(i));
+    b.style.setProperty('--t', t.color);
+    return b;
+  });
+  stemButtons = STEMS.map((s, i) => button('stems', s.name, null, 'QWER'[i], () => deck.mute(s.id)));
+  STEMS.forEach((s, i) => {
+    const key = 'qwer'[i];
+    const synth = keymap.get(key);
+    keymap.set(key, () => (view.deck === null ? synth() : deck.mute(s.id)));
+  });
+  $('set-row').hidden = false;
+  $('tracks-title').textContent = 'Eigene Tracks';
+};
 
 const HITS = [
   ['Kick weg', 'Halten', 'S', () => engine.holdKick(true), () => engine.holdKick(false)],
@@ -181,13 +227,15 @@ for (const [name, hint, key, down, up] of HITS) {
 const toggle = async () => {
   await boot();
   if (engine.st.playing) stop();
-  else start();
+  else await start(deck && !startedSynth ? 'set' : view.track);
 };
+let startedSynth = false;
 $('play').addEventListener('click', toggle);
 $('filter').addEventListener('input', (e) => engine?.filter(Math.abs(e.target.value) < 0.05 ? 0 : Number(e.target.value)));
 $('filter').addEventListener('dblclick', (e) => { e.target.value = 0; engine?.filter(0); });
 $('space').addEventListener('input', (e) => engine?.space(Number(e.target.value)));
 $('volume').addEventListener('input', (e) => engine?.volume(Number(e.target.value)));
+$('hardness').addEventListener('input', (e) => engine?.hardness(Number(e.target.value)));
 $('live').addEventListener('input', (e) => engine?.liveVolume(Number(e.target.value)));
 $('offset').addEventListener('input', (e) => { $('offset-out').textContent = `${e.target.value} ms`; });
 $('arm').addEventListener('change', async (e) => { await boot(); rehearsal = false; arm(e.target.checked ? nextMidnight() : null); });
@@ -233,7 +281,7 @@ const CONTROL = {
 
 const snap = (m) => {
   if (!$('snap').checked) return m;
-  const T = TRACKS[view.track];
+  const T = current();
   for (const d of [0, -1, 1, -2, 2]) if (T.scale.includes((((m + d - T.root) % 12) + 12) % 12)) return m + d;
   return m;
 };
@@ -243,7 +291,7 @@ const noteOn = async (m, vel) => {
   keyEls.get(m)?.classList.add('down');
   if ($('control').checked && m < 48) return CONTROL[m]?.[1]();
   held.get(m)?.stop(ctx.currentTime);
-  const sound = $('lead').value || TRACKS[view.track].lead;
+  const sound = $('lead').value || current().lead;
   held.set(m, engine.note(sound, snap(m), 0.35 + 0.65 * vel, bend));
 };
 const noteOff = (m) => {
@@ -324,7 +372,7 @@ const buildKeys = () => {
   }
 };
 const labelKeys = () => {
-  const T = TRACKS[view.track];
+  const T = current();
   const ctl = $('control').checked;
   for (const [m, el] of keyEls) {
     const c = ctl && m < 48;
@@ -337,7 +385,7 @@ $('control').addEventListener('change', labelKeys);
 
 // Display
 const set = (el, cls, on) => el.classList.toggle(cls, on);
-let shownTrack = -1;
+let shownTrack = null;
 const two = (x) => String(x).padStart(2, '0');
 
 const frame = () => {
@@ -345,15 +393,15 @@ const frame = () => {
   const now = ctx ? heard().contextTime + (performance.now() - heard().performanceTime) / 1000 : 0;
   while (queue.length && queue[0].t <= now) {
     const e = queue.shift();
-    if (e.kind === 'step') Object.assign(view, { track: e.s.track, section: e.s.section, bar: e.s.bar, s: e.s.s, bars: e.s.bars, bpm: e.s.bpm });
+    if (e.kind === 'step') Object.assign(view, { track: e.s.track, section: e.s.section, deck: e.s.deck, bar: e.s.bar, s: e.s.s, bars: e.s.bars, bpm: e.s.bpm });
     if (e.kind === 'kick') view.kick = performance.now();
     if (e.kind === 'count') view.count = e.value;
     if (e.kind === 'midnight') { view.count = null; view.party = performance.now(); }
   }
   queue.sort((a, b) => a.t - b.t);
-  const T = TRACKS[view.track];
-  if (shownTrack !== view.track) {
-    shownTrack = view.track;
+  const T = current();
+  if (shownTrack !== T) {
+    shownTrack = T;
     document.documentElement.style.setProperty('--c', T.color);
     labelKeys();
   }
@@ -367,11 +415,15 @@ const frame = () => {
   const left = Math.max(0, Math.ceil(((target ?? nextMidnight()) - Date.now()) / 1000));
   $('clock').textContent = `${Math.floor(left / 3600)}:${two(Math.floor(left / 60) % 60)}:${two(left % 60)}`;
   $('clock-label').textContent = rehearsal ? 'Probelauf' : $('arm').checked ? 'bis Mitternacht, Countdown an' : 'bis Mitternacht, Countdown aus';
-  trackButtons.forEach((b, i) => { set(b, 'on', view.playing && view.track === i); set(b, 'next', st?.queueTrack === i); });
-  for (const [id, b] of Object.entries(sectionButtons)) { set(b, 'on', view.playing && view.section === id); set(b, 'next', st?.queueSection === id); }
+  trackButtons.forEach((b, i) => { set(b, 'on', view.playing && view.deck === null && view.track === i); set(b, 'next', st?.queueTrack === i); });
+  deckButtons.forEach((b, i) => { set(b, 'on', view.playing && view.deck === i); set(b, 'next', st?.queueDeck === i); });
+  STEMS.forEach((x, i) => stemButtons[i] && set(stemButtons[i], 'off', deck.mutes[x.id]));
+  $('stems').hidden = view.deck === null;
+  $('mutes').hidden = view.deck !== null;
+  for (const [id, b] of Object.entries(sectionButtons)) { set(b, 'on', view.playing && view.section === id); set(b, 'next', st?.queueSection === id); b.disabled = view.deck !== null && !T.parts.some(([p]) => p === id); }
   set(autoButton, 'on', st ? st.auto : true);
   LAYERS.forEach((l, i) => set(muteButtons[i], 'off', Boolean(engine?.mutes[l.id])));
-  drawStage($('stage'), view, engine?.analyser, document.body.classList.contains('show'), target);
+  drawStage($('stage'), view, engine?.analyser, document.body.classList.contains('show'), target, T);
 };
 
 buildKeys();

@@ -6,14 +6,14 @@ let lastKick = 0;
 let spectrum = null;
 
 // Everything moves smoothly and nothing flashes, so it is safe on a big screen.
-export const drawStage = (canvas, view, analyser, full, target) => {
+export const drawStage = (canvas, view, analyser, full, target, current) => {
   const dpr = Math.min(2, devicePixelRatio || 1);
   const w = Math.round(canvas.clientWidth * dpr);
   const h = Math.round(canvas.clientHeight * dpr);
   if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h });
   const c = canvas.getContext('2d');
   const now = performance.now();
-  const color = TRACKS[view.track].color;
+  const { color } = current;
   c.clearRect(0, 0, w, h);
 
   if (view.kick !== lastKick) {
@@ -75,7 +75,7 @@ export const drawStage = (canvas, view, analyser, full, target) => {
   } else if (['wait', 'countdown'].includes(view.section) && target) {
     text(String(Math.max(0, Math.ceil((target - Date.now()) / 1000))), 0.4, 0.47, 0.9);
   } else {
-    text(TRACKS[view.track].name, 0.2, 0.46);
+    text(current.name, Math.min(0.2, 1.7 / current.name.length), 0.46);
   }
   for (let i = sparks.length - 1; i >= 0; i--) {
     const s = sparks[i];

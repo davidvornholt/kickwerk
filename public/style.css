@@ -23,8 +23,10 @@ button.on small, button.on kbd { color: #0d0d0c; }
 button.next { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
 button.off { color: var(--dim); text-decoration: line-through; background: transparent; }
 button.big { font-size: 20px; font-weight: 650; padding: 13px 26px; background: var(--text); color: #0d0d0c; border-color: var(--text); min-width: 118px; text-align: center; }
-#tracks button { border-top: 4px solid var(--t); }
-#tracks button.on { background: var(--t); border-color: var(--t); }
+[hidden] { display: none !important; }
+button:disabled { opacity: 0.35; cursor: default; }
+#tracks button, #set button { border-top: 4px solid var(--t); }
+#tracks button.on, #set button.on { background: var(--t); border-color: var(--t); }
 .cols { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; }
 .cols label { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 3px 0; }
 .cols label.check { justify-content: flex-start; }

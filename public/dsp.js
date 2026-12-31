@@ -77,7 +77,7 @@ export const hat = (sr, { decay = 0.035, k = 1.6, hp = 7500, mix = 0.5, dur = de
   return render(sr, dur, (t) => b(a(metal(t, k) * mix + (r() * 2 - 1) * (1 - mix))) * Math.exp(-t / decay), 0.8);
 };
 
-export const clap = (sr, { f = 1300, tail = 0.13 } = {}) => {
+export const clap = (sr, { f = 1300, tail = 0.09 } = {}) => {
   const r = rng(3);
   const bp = biquad('bp', f, 1.1, sr);
   const hp = biquad('hp', 500, 0.7, sr);

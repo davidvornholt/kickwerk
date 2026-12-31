@@ -12,8 +12,21 @@ try {
   e.st.track = Number(q.get('track') ?? 0);
   if (q.get('section')) { e.st.section = q.get('section'); }
   if (q.get('midnight')) e.armMidnight(Number(q.get('midnight')));
+  if (q.get('hard')) e.hardness(Number(q.get('hard')));
+  if (q.has('deck')) {
+    const { tracks } = await (await fetch('set/index.json')).json();
+    const set = e.attachSet(tracks);
+    set.keep = () => {}; // everything is loaded up front, because rendering outruns loading
+    for (let i = Number(q.get('deck')); i < Math.min(tracks.length, Number(q.get('deck')) + Number(q.get('n') ?? 1)); i++) await set.load(i);
+    e.st.auto = q.get('auto') !== '0';
+  }
   const solo = q.get('solo'); if (solo) for (const l of Object.keys(e.mutes)) if (l !== solo) e.mute(l);
-  e.start(0.05); e.tick(1);
+  if (q.has('deck')) {
+    e.startDeck(Number(q.get('deck')), 0.05);
+    e.hardness(Number(q.get('hard') ?? 1));
+    if (q.get('section')) e.section(q.get('section'));
+  } else e.start(0.05);
+  e.tick(1);
   // Schedule bit by bit, as the live app does, so finished notes leave the graph.
   for (let t = 0.5; t < dur; t += 0.5) ctx.suspend(t).then(() => { e.tick(t + 1); ctx.resume(); });
   const t0 = performance.now();
