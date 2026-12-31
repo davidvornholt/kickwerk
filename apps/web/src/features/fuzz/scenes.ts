@@ -39,6 +39,17 @@ const SCENES: ReadonlyArray<Scene> = [
     },
   },
   {
+    name: 'a start behind the end of a recording',
+    first: 0,
+    play: async ({ engine, run }) => {
+      engine.stop();
+      await engine.load(1);
+      engine.startDeck(1, engine.st.next, 9999);
+      await run(1);
+      return engine.st.playing && Number.isFinite(engine.st.next);
+    },
+  },
+  {
     name: 'the next recording after a transition was taken back',
     first: 0,
     play: async ({ engine, run }) => {

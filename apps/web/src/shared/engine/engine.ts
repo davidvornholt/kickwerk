@@ -1,3 +1,4 @@
+import { barCount } from '../music/journey';
 import { TRACKS } from '../music/tracks';
 import type { Channel, Layer, Part, Recording } from '../music/types';
 import { enter, setSpace, setTrack } from './arrangement';
@@ -28,7 +29,7 @@ import { createRecordings, isReady, load } from './recordings';
 import type { Lead } from './synths';
 import { endMix } from './transition';
 import { tick } from './transport';
-import { tone } from './voices';
+import { clamp, tone } from './voices';
 
 const start = (core: Core, t: number) => {
   const { mixer, st } = core;
@@ -49,7 +50,7 @@ const startDeck = (core: Core, i: number, t: number, bar: number) => {
   st.run += 1;
   mixer.pre.gain.cancelScheduledValues(0);
   mixer.pre.gain.setTargetAtTime(0.8, t, 0.01);
-  enterDeck(core, i, t, bar);
+  enterDeck(core, i, t, clamp(bar, 0, barCount(core.recordings.tracks[i]) - 1));
 };
 
 const stop = (core: Core) => {

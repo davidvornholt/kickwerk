@@ -75,6 +75,12 @@ export const pump = (sound: Sound) => {
   }
 };
 
+// Sets where the track starts while it is stopped.
+export const startAt = (bar: number) => {
+  view.at = bar;
+  pendingBar = bar;
+};
+
 // Starts a track, now or at the next bar.
 export const choose = (choice: Choice) =>
   withSound(async (sound) => {
@@ -88,7 +94,7 @@ export const choose = (choice: Choice) =>
       }
       return;
     }
-    pendingBar = 0;
+    startAt(0);
     if (recorded) {
       view.deck = i;
     } else {
@@ -96,12 +102,6 @@ export const choose = (choice: Choice) =>
     }
     await start(sound, choice);
   });
-
-// Sets where the track starts while it is stopped.
-export const startAt = (bar: number) => {
-  view.at = bar;
-  pendingBar = bar;
-};
 
 export const jump = (bars: number) =>
   withSound(({ engine }) => {
