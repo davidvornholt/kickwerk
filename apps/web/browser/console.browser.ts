@@ -18,15 +18,18 @@ const open = async (page: playwright.Page) => {
       state: 'connected',
     };
     const input = { ...port, onmidimessage: null };
+    const sent: Array<{ status: number; due: number }> = [];
+    const send = ([status]: ReadonlyArray<number>, due = performance.now()) =>
+      sent.push({ status, due });
     const access = {
       inputs: new Map([['in', input]]),
-      outputs: new Map([['out', { ...port, send: () => undefined }]]),
+      outputs: new Map([['out', { ...port, send }]]),
       onstatechange: null,
     };
     Object.assign(navigator, {
       requestMIDIAccess: () => Promise.resolve(access),
     });
-    Object.assign(globalThis, { yamaha: input });
+    Object.assign(globalThis, { yamaha: input, sent });
   });
   await page.goto('/');
   await expect(page.getByText('Digital Keyboard verbunden')).toBeVisible();
@@ -107,6 +110,31 @@ test('follows the keys of the Yamaha', async ({ page }) => {
   await expect(page.getByText('Letzte Taste G♯5, Anschlag 90')).toBeVisible();
   await sendMidi(page, 0x80, 80, 0);
   await expect(page.locator('#keys .down')).toHaveCount(0);
+});
+
+test('stops the Groove Creator for good', async ({ page }) => {
+  await open(page);
+  // The clock messages in the order in which they are due
+  const received = () =>
+    page.evaluate(() => {
+      const { sent } = globalThis as unknown as {
+        sent: ReadonlyArray<{ status: number; due: number }>;
+      };
+      return sent
+        .filter(({ status }) => status >= 0xf8)
+        .toSorted((a, b) => a.due - b.due)
+        .map(({ status }) => status);
+    });
+  const setClock = (isOn: boolean) =>
+    page.locator('#clockout').evaluate((box: HTMLInputElement, on) => {
+      box.checked = on;
+      box.dispatchEvent(new Event('change'));
+    }, isOn);
+  await setClock(true);
+  await page.getByRole('cell', { name: 'Stahl' }).click();
+  await expect.poll(received).toContain(0xfa);
+  await setClock(false);
+  expect((await received()).at(-1)).toBe(0xfc);
 });
 
 test('counts down to midnight', async ({ page }) => {

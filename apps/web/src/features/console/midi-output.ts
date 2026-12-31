@@ -17,6 +17,8 @@ const LATE_MS = 30;
 let port: MIDIOutput | null = null;
 let isRunning = false;
 let isStartAsked = false;
+// When the last message is due that was sent ahead
+let lastDue = 0;
 
 const send = (bytes: ReadonlyArray<number>, when?: number) => {
   try {
@@ -37,8 +39,13 @@ export const askClockStart = () => {
 export const stopClock = () => {
   if (isRunning) {
     send([STOP]);
+    // What was sent ahead can't be taken back and may hold a start.
+    if (lastDue > performance.now()) {
+      send([STOP], lastDue + 1);
+    }
   }
   isRunning = false;
+  isStartAsked = false;
 };
 
 export const connectOutput = (output: MIDIOutput | null, playing: boolean) => {
@@ -75,4 +82,5 @@ export const sendClock = (ctx: AudioContext, t: number, step: StepReport) => {
   for (let i = 0; i < TICKS_PER_SIXTEENTH; i += 1) {
     send([TICK], at + i * tick);
   }
+  lastDue = at + (TICKS_PER_SIXTEENTH - 1) * tick;
 };

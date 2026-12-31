@@ -72,6 +72,11 @@ const armOnNewYearsEve = () => {
 };
 
 export const startConsole = async () => {
+  // Before any control works, because the first click hands them to the engine.
+  library.recordings = await fetchRecordings();
+  if (library.recordings.length > 0) {
+    view.deck = 0;
+  }
   buildFaders();
   buildSteps();
   wireShortcuts(buildPads());
@@ -86,10 +91,6 @@ export const startConsole = async () => {
   whenBooted(armFirst);
   whenBooted((sound) => startTimer(() => pump(sound)));
 
-  library.recordings = await fetchRecordings();
-  if (library.recordings.length > 0) {
-    view.deck = 0;
-  }
   buildList();
   buildKeys({
     press: (midi) => pressKey(midi, MOUSE_TOUCH),

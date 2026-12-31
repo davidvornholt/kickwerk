@@ -1,8 +1,8 @@
 # Kickwerk
 
-A techno groovebox in the browser. It synthesises every sound itself with Web Audio, has a list of tracks, and a countdown whose drop lands exactly at midnight. My Yamaha PSR-E473 connected over USB plays along and controls it.
+A techno groovebox in the browser. It synthesises its own tracks with Web Audio, can also play prepared excerpts of a recording, and has a countdown whose drop lands exactly at midnight. My Yamaha PSR-E473 connected over USB plays along and controls it.
 
-Run `./start`. It needs Bun and a Chromium browser, but no installed packages, no build and no internet. An update is there after reloading the page.
+Run `./start`. It needs Bun and Helium, but no installed packages, no build and no internet. An update is there after reloading the page.
 
 ## Where things are
 
@@ -18,7 +18,7 @@ Everything is in `apps/web`, in TypeScript without a framework.
 
 `bun install` and `bun run check` run the linter, the type checker, the unit tests and the browser tests, which play scenes on the engine and press random controls. `bun run --filter @kickwerk/web test:browser` runs only the browser tests.
 
-To measure levels after changing a sound, start `PORT=4799 RENDER_DIR=/tmp/out bun apps/web/src/app/server.ts` and open `/render.html?id=test&track=0&dur=60`. The raw stereo 32-bit float samples are then in `/tmp/out/test-pcm`. `/render.html?id=test&deck=0&n=2&dur=60` renders the recordings 0 and 1. `render.ts` lists what else the address can say.
+To measure levels after changing a sound, start `PORT=4799 RENDER_DIR=/tmp/out bun apps/web/src/app/server.ts` and open `/render.html?id=test&track=0&dur=60`. The raw stereo 32-bit float samples are then in `/tmp/out/test-pcm`. `/render.html?id=test&deck=0&n=2&dur=120` renders the recordings 0 and 1. `render.ts` lists what else the address can say.
 
 ## Files that stay out of Git
 

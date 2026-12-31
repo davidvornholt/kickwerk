@@ -135,13 +135,6 @@ const renderSound = async (id: string, query: URLSearchParams) => {
     },
   });
   const schedule = createSchedule(ctx);
-  engine.setHardness(numberIn(query, 'hard', 1));
-  const solo = query.get('solo');
-  for (const { id: layer } of LAYERS) {
-    if (solo && layer !== solo) {
-      engine.mute(layer);
-    }
-  }
   if (query.has('midnight')) {
     engine.armMidnight(numberIn(query, 'midnight', 0));
   }
@@ -149,6 +142,14 @@ const renderSound = async (id: string, query: URLSearchParams) => {
     await startRecording(engine, query, schedule);
   } else {
     startTrack(engine, query);
+  }
+  // Starting resets both.
+  engine.setHardness(numberIn(query, 'hard', 1));
+  const solo = query.get('solo');
+  for (const { id: layer } of LAYERS) {
+    if (solo && layer !== solo) {
+      engine.mute(layer);
+    }
   }
   planControls(engine, query, schedule);
   const lead = query.get('live');

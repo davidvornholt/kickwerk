@@ -32,9 +32,10 @@ const SCENES: ReadonlyArray<Scene> = [
       await run(1);
       engine.finish();
       await run(30, () => (engine.barsLeft() ?? 9) < 5);
+      const isEnding = (engine.barsLeft() ?? 9) < 5;
       engine.seek(4);
       await run(30);
-      return engine.st.playing && Number.isFinite(engine.st.next);
+      return isEnding && engine.st.playing && Number.isFinite(engine.st.next);
     },
   },
   {
@@ -43,9 +44,10 @@ const SCENES: ReadonlyArray<Scene> = [
     play: async ({ engine, run }) => {
       engine.chooseRecording(3);
       await run(4, () => engine.st.mix !== null);
+      const isMixing = engine.st.mix !== null;
       engine.cancel();
       await run(4);
-      return !engine.st.mix && engine.isReady(1);
+      return isMixing && !engine.st.mix && engine.isReady(1);
     },
   },
   {
@@ -54,9 +56,10 @@ const SCENES: ReadonlyArray<Scene> = [
     play: async ({ engine, run }) => {
       engine.chooseRecording(4);
       await run(40, () => engine.st.section === 'mix');
+      const isMixing = engine.st.section === 'mix';
       engine.chooseRecording(2);
       await run(40, () => engine.st.deck?.i === 2);
-      return engine.st.deck?.i === 2;
+      return isMixing && engine.st.deck?.i === 2;
     },
   },
   {
@@ -87,10 +90,11 @@ const SCENES: ReadonlyArray<Scene> = [
     play: async ({ engine, run }) => {
       engine.chooseTrack(3);
       await run(4, () => engine.st.mix !== null);
+      const isMixing = engine.st.mix !== null;
       engine.finish();
       engine.hurry();
       await run(2.5);
-      return !engine.st.playing;
+      return isMixing && !engine.st.playing;
     },
   },
   {
