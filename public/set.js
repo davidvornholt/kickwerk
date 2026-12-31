@@ -60,8 +60,9 @@ export const createSet = (ctx, dest, tracks, meters = {}) => {
       s.gone = true;
       if (echo) {
         const send = ctx.createGain();
+        send.gain.value = 0;
         send.gain.setValueAtTime(0, t);
-        send.gain.linearRampToValueAtTime(0.35, t + fade * 0.7);
+        send.gain.linearRampToValueAtTime(0.35 * levels[id], t + fade * 0.7);
         s.src.connect(send);
         send.connect(echo);
       }

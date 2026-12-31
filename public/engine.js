@@ -912,6 +912,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     });
   };
 
+  const rises = new Set();
   const riser = (t, dur, peak = 0.2) => {
     const s = ctx.createBufferSource();
     s.buffer = kit.noise;
@@ -928,12 +929,17 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     g.connect(gain(0.3, reverbIn));
     s.start(t);
     s.stop(t + dur + 0.02);
-    return (at) => {
+    rises.add((at) => {
       if (at >= t + dur - 0.05) return;
       g.gain.cancelAndHoldAtTime(at);
       g.gain.linearRampToValueAtTime(0, at + 0.03);
       s.stop(at + 0.04);
-    };
+    });
+  };
+  // Ends every rising noise, also one that is still to come.
+  const calm = (t) => {
+    for (const end of rises) end(t);
+    rises.clear();
   };
 
   const fall = (t, dur = 2.2) => {
@@ -1148,7 +1154,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     mix: null,
     now: false,
     back: false,
-    handOver: false, // the jump led into the outro, so the next track is due
+    handOver: false, // a choice or a jump led into the outro, so the next track is due
     run: 0, // counts the starts, so that a late report of an old ending is recognised
     chain: false, // a recording that plays instead of the synths
   };
@@ -1185,10 +1191,8 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
   // The playing track as its first or its second half has it
   const playing = () => HALVES[st.track][st.journey >= HALF ? 1 : 0];
 
-  let stopRise = null; // ends the rising noise of the build
   const enter = (section, t, passed = 0) => {
-    stopRise?.(t);
-    stopRise = null;
+    calm(t);
     st.section = section;
     st.step = 0;
     st.bars = SECTIONS[section] ? barsOf(st.journey) : 16;
@@ -1210,7 +1214,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       fall(t, 3);
     }
     if (section === 'build') {
-      stopRise = riser(t, len * (8 - passed));
+      riser(t, len * (8 - passed));
       autoHP.frequency.setValueAtTime(20 * 13 ** (passed / 8), t);
       autoHP.frequency.exponentialRampToValueAtTime(260, t + len * (7.9 - passed));
     }
@@ -1550,6 +1554,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
   };
 
   const enterDeck = (i, t, bar = 0) => {
+    calm(t);
     set.play(i, bar, t);
     st.deck = { i, bar, loop: bar };
     st.section = 'deck';
@@ -1587,6 +1592,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     st.playing = false;
     st.section = 'groove';
     letGo(t);
+    calm(t);
     autoHP.frequency.cancelScheduledValues(t);
     autoHP.frequency.setTargetAtTime(10, t, 0.003);
     rumbleGain.gain.setTargetAtTime(0, t, 0.03);
@@ -1613,7 +1619,10 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     const count = set.barCount(deck.i);
     const before = set.partAt(deck.i, deck.bar).part;
     let bar = deck.bar + 1;
-    if (st.queueSection && set.find(deck.i, st.queueSection, deck.bar) === null) st.queueSection = null;
+    if (st.queueSection && set.find(deck.i, st.queueSection, deck.bar) === null) {
+      st.queueSection = null;
+      st.now = false;
+    }
     const dropped = deck.led && !st.queueSection; // taken back after the stems had begun to leave
     const jump = (b) => {
       set.play(deck.i, b, t);
@@ -1753,13 +1762,14 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
         st.now = false;
         return enterDeck(st.queueDeck, t, set.tracks[st.queueDeck].entry);
       }
-      if ((deckReady || st.queueTrack !== null) && !st.now && st.section !== 'mix') {
+      // Another choice replaces a transition only while the old track still plays in full.
+      if ((deckReady || st.queueTrack !== null) && !st.now && (!st.mix || st.mix.n < SWAP)) {
         endMix(t);
         startMix(deckReady ? { deck: st.queueDeck } : { track: st.queueTrack }, t);
         return st.deck ? deckBar(t) : undefined;
       }
       if (st.mix) {
-        if (mixBar(t)) st.now = false;
+        if (mixBar(t)) st.now &&= st.queueSection !== null;
         else if (st.deck) deckBar(t);
         return;
       }
@@ -1819,6 +1829,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       const next = JOURNEY.indexOf(st.queueSection, st.journey + 1);
       st.journey = wantedPart() ?? (next < 0 ? JOURNEY.indexOf(st.queueSection) : next);
       enter(st.queueSection, t);
+      st.handOver = st.section === 'outro';
       st.queueSection = null;
       return;
     }
@@ -1992,6 +2003,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       const t = ctx.currentTime;
       grid.length = 0;
       letGo(t + 0.03);
+      calm(t);
       pre.gain.cancelScheduledValues(t);
       pre.gain.setTargetAtTime(0, t, 0.06);
       pre.gain.setTargetAtTime(0.8, t + 10, 0.1);
@@ -2079,6 +2091,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       st.midnight = null;
       if (st.phase) {
         st.phase = null;
+        calm(ctx.currentTime);
         st.queueSection = 'drop';
         st.queuePart = null;
         st.now = true;

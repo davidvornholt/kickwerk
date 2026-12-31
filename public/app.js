@@ -94,6 +94,7 @@ const firstBoot = async () => {
     deck.load(engine.st.resume).catch(() => {});
   }
   for (const f of FADERS) f.apply(Number(f.el.value));
+  if ($('arm').checked && target === null) arm(nextMidnight());
   Object.assign(window, { kickwerk: { ctx, engine, view, bootMs: performance.now() - began } });
   new Worker('timer.js').onmessage = pump;
   await ctx.resume();
@@ -148,7 +149,7 @@ const pump = () => {
       const when = toCtx(performance.now() + (target - Date.now()));
       // Once the drop is scheduled, its time must not be armed a second time.
       if (engine.st.phase || when - ctx.currentTime > 1) engine.armMidnight(when);
-      if (!engine.st.playing && when - ctx.currentTime < 92 && when - ctx.currentTime > 33) {
+      if (!engine.st.playing && when - ctx.currentTime < 92 && when - ctx.currentTime > 1) {
         pendingBar = 0;
         start(NEW_YEAR);
       }
@@ -544,7 +545,7 @@ window.addEventListener('keydown', async (e) => {
     return toggle();
   }
   if (e.key === 'b') return show();
-  if (e.key === 'Enter' && (engine?.pending || asked)) {
+  if (e.key === 'Enter' && (engine?.pending || engine?.st.mix || asked)) {
     e.preventDefault();
     return hurry();
   }
@@ -829,7 +830,8 @@ const showPlan = (st, T) => {
     set(el, 'done', mix ? k < mix.n : false);
   });
   set($('steps'), 'on', Boolean(mix));
-  for (const id of ['cancel', 'now']) $(id).disabled = !engine?.pending && !asked;
+  $('cancel').disabled = !engine?.pending && !asked;
+  $('now').disabled = !engine?.pending && !mix && !asked;
   // What comes next, chosen or by itself
   const at = Math.floor(view.at) + 1;
   const queued = rows.find((r) => r.i === (r.set ? st?.queueDeck : st?.queueTrack));
@@ -847,7 +849,7 @@ const showPlan = (st, T) => {
   if (end !== null) return say('Gewählt', 'Schluss', '', end > 8 ? 'beginnt an der nächsten Phrase' : `in ${count(end)}`);
   if (row) {
     const t = row.set ? recordings[row.i] : TRACKS[row.i];
-    if (queued && mixed) return say('Danach gewählt', t.name, row.set ? t.artist : '', `nach ${mixed.cells[0]}`);
+    if (queued && mixed) return say('Danach gewählt', t.name, row.set ? t.artist : '', `${mix.n < engine.SWAP ? 'statt' : 'nach'} ${mixed.cells[0]}`);
     return say(mix ? 'Übergang zu' : 'Gewählt', t.name, row.set ? t.artist : '', `${mix ? `in ${count(8 - mix.n)}` : 'beginnt am nächsten Takt'}, ${T.key} zu ${t.key}`);
   }
   // Parts change over at a phrase of four bars or where the playing one ends.
@@ -987,13 +989,5 @@ frame();
 const today = new Date();
 if (today.getMonth() === 11 && today.getDate() === 31) {
   $('arm').checked = true;
-  target = null;
-  const first = async () => {
-    removeEventListener('pointerdown', first);
-    removeEventListener('keydown', first);
-    await boot();
-    if ($('arm').checked && target === null) arm(nextMidnight());
-  };
-  addEventListener('pointerdown', first);
-  addEventListener('keydown', first);
+  for (const kind of ['pointerdown', 'keydown']) addEventListener(kind, boot, { once: true });
 }

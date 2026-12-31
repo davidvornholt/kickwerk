@@ -70,6 +70,20 @@ try {
     g.armMidnight(40); await run(30); g.track(2); await run(13);
     return g.st.section === 'drop' && !g.st.mix && g.st.track === TRACKS.length - 1;
   });
+  await scene('another choice in the middle of a transition', 0, async (g, run) => {
+    g.track(3); await run(10, () => g.st.mix?.n === 3); g.track(5); await run(30, () => g.st.track === 3 && !g.st.mix);
+    if (g.st.track !== 3) return false;
+    await run(30, () => g.st.track === 5);
+    return g.st.track === 5;
+  });
+  await scene('a part asked for at once during a transition', null, async (g, run) => {
+    g.track(3); await run(10, () => g.st.mix?.n === 3); g.section('drop'); g.hurry(); await run(6);
+    return g.st.track === 3 && g.st.section === 'drop';
+  });
+  await scene('the outro chosen with the chain on', null, async (g, run) => {
+    g.st.chain = true; g.section('outro', 8); g.hurry(); await run(5);
+    return g.st.mix?.track === 1;
+  });
   await scene('a new countdown during the old one', null, async (g, run) => {
     g.armMidnight(40); await run(20); g.disarm(); g.armMidnight(9000); await run(5);
     return !g.st.phase && g.st.next < 40;
