@@ -1,0 +1,40 @@
+/* The big screen for the guests, and small windows */
+@layer page {
+  body.show main,
+  body.show footer,
+  body.show header > div {
+    display: none;
+  }
+  body.show header {
+    position: fixed;
+    inset: 0;
+  }
+  body.show #stage {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+  @media (max-height: 860px) {
+    :root {
+      --wave: 214px;
+    }
+    #keys {
+      block-size: 104px;
+    }
+  }
+  @media (max-width: 1480px) {
+    th:nth-child(6),
+    td:nth-child(6) {
+      display: none;
+    }
+    main {
+      grid-template-columns: 390px auto minmax(0, 1fr);
+    }
+  }
+  /* Too small for the controls: everything shrinks alike. */
+  @media (max-width: 1400px), (max-height: 760px) {
+    html {
+      zoom: 0.78;
+    }
+  }
+}

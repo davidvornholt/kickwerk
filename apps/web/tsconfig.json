@@ -1,0 +1,7 @@
+{
+  "extends": "@davidvornholt/typescript-config/base",
+  "compilerOptions": {
+    "lib": ["dom", "dom.iterable", "esnext"]
+  },
+  "include": ["src", "browser", "playwright.config.ts"]
+}

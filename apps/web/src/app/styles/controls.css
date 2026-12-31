@@ -1,0 +1,285 @@
+/* The track list, the mixer, the transport and the pads */
+@layer page {
+  main {
+    flex: 1;
+    min-block-size: 0;
+    display: grid;
+    grid-template-columns: minmax(400px, 500px) auto minmax(0, 1fr);
+  }
+  main > section {
+    min-block-size: 0;
+  }
+  .library {
+    overflow: hidden auto;
+    border-inline-end: 1px solid var(--rule);
+    scrollbar-width: thin;
+    scrollbar-color: var(--rule) transparent;
+  }
+  table {
+    border-collapse: collapse;
+    inline-size: 100%;
+    font-size: 13px;
+  }
+  td,
+  th {
+    padding: 3px 6px;
+    white-space: nowrap;
+    text-align: start;
+    font-weight: 400;
+  }
+  th {
+    font-size: 11px;
+    color: var(--soft);
+    position: sticky;
+    inset-block-start: 0;
+    background: var(--case);
+    box-shadow: inset 0 -1px 0 var(--rule);
+  }
+  td:nth-child(1),
+  th:nth-child(1) {
+    text-align: end;
+    padding-inline-start: 14px;
+    color: var(--soft);
+  }
+  td:nth-child(2) {
+    font-weight: 700;
+  }
+  td:nth-child(3) {
+    max-inline-size: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :is(td, th):is(:nth-child(4), :nth-child(5), :nth-child(7)) {
+    text-align: end;
+  }
+  :is(td, th):last-child {
+    padding-inline-end: 16px;
+  }
+  tbody tr {
+    cursor: pointer;
+  }
+  tbody tr:hover {
+    background: oklch(86.39% 0.0156 90.2);
+  }
+  #tip {
+    position: fixed;
+    z-index: 2;
+    padding: 3px 8px 3px 6px;
+    background: var(--glass);
+    color: var(--glass-text);
+    font-size: 13px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  tbody tr.on {
+    background: var(--ink);
+    color: var(--key);
+  }
+  tr.on td {
+    color: inherit;
+  }
+  tr.next td:first-child {
+    background: var(--signal);
+    color: oklch(100% 0 0);
+  }
+
+  .mixer {
+    display: flex;
+    gap: 6px;
+    padding: 10px;
+    border-inline-end: 1px solid var(--rule);
+  }
+  .ch {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    inline-size: 56px;
+  }
+  .ch.first {
+    margin-inline-start: 6px;
+    border-inline-start: 1px solid var(--rule);
+    padding-inline-start: 6px;
+    inline-size: 63px;
+  }
+  .ch > span {
+    font-size: 12.5px;
+    margin-block-end: 9px;
+    white-space: nowrap;
+  }
+  .slot {
+    flex: 1;
+    min-block-size: 0;
+    display: flex;
+    justify-content: center;
+    inline-size: 100%;
+  }
+  .slot canvas {
+    inline-size: 7px;
+    block-size: 100%;
+  }
+  .ticks {
+    position: relative;
+    inline-size: 22px;
+    margin: 9px 0;
+  }
+  .ticks i {
+    position: absolute;
+    inset-inline-end: 0;
+    inline-size: 5px;
+    border-block-start: 1px solid var(--soft);
+    font-style: normal;
+  }
+  .ticks b {
+    position: absolute;
+    inset-inline-end: 7px;
+    inset-block-start: -7px;
+    font-size: 9px;
+    line-height: 13px;
+    font-weight: 400;
+    color: var(--soft);
+    white-space: nowrap;
+  }
+  .ch input {
+    writing-mode: vertical-lr;
+    direction: rtl;
+    appearance: none;
+    block-size: 26px;
+    inline-size: 100%;
+    margin: 0;
+    cursor: grab;
+    background: linear-gradient(
+      90deg,
+      transparent 11px,
+      var(--ink) 11px,
+      var(--ink) 15px,
+      transparent 15px
+    );
+  }
+  .ch input::-webkit-slider-thumb {
+    appearance: none;
+    block-size: 26px;
+    inline-size: 18px;
+    background:
+      linear-gradient(
+        0deg,
+        transparent 8px,
+        oklch(100% 0 0) 8px,
+        oklch(100% 0 0) 10px,
+        transparent 10px
+      ),
+      var(--ink);
+    border: 0;
+  }
+  .ch input:active {
+    cursor: grabbing;
+  }
+  .ch input:active::-webkit-slider-thumb {
+    background:
+      linear-gradient(
+        0deg,
+        transparent 8px,
+        oklch(100% 0 0) 8px,
+        oklch(100% 0 0) 10px,
+        transparent 10px
+      ),
+      var(--signal);
+  }
+  .ch output {
+    margin: 9px 0 5px;
+    font-size: 11px;
+    background: var(--glass);
+    color: var(--glass-text);
+    inline-size: 56px;
+    text-align: center;
+    padding: 2px 0;
+    white-space: nowrap;
+  }
+  .ch button {
+    inline-size: 44px;
+    block-size: 25px;
+    padding: 0;
+    text-align: center;
+  }
+
+  .right {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 10px 16px;
+  }
+  .caption {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--soft);
+    margin-block-start: 3px;
+  }
+  .transport {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 0.85fr 0.85fr 1.15fr;
+    gap: 7px;
+  }
+  .transport button {
+    block-size: 38px;
+    padding: 0 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    white-space: nowrap;
+  }
+  #play {
+    font-weight: 700;
+    font-size: 16px;
+  }
+  .pads {
+    flex: 1;
+    min-block-size: 0;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 7px;
+  }
+  .pads button {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-content: space-between;
+    padding: 7px 9px;
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+  .pads span {
+    grid-column: 1 / 3;
+  }
+  .pads em {
+    font-style: normal;
+    font-size: 11px;
+    color: var(--soft);
+    align-self: end;
+  }
+  .pads button.down em {
+    color: inherit;
+  }
+  /* Pressed, and waiting for its place in the bar */
+  .pads button.wait {
+    box-shadow: inset 0 0 0 3px var(--signal);
+  }
+  /* Fills up until the sound has reached the bar line. */
+  .pads button.run {
+    animation: run var(--d) linear;
+    background: linear-gradient(
+        oklch(77.88% 0.1018 41.2),
+        oklch(77.88% 0.1018 41.2)
+      )
+      0 0 / 0 100% no-repeat var(--key);
+    color: var(--ink);
+    border-color: var(--signal);
+  }
+  @keyframes run {
+    from {
+      background-size: 0 100%;
+    }
+    to {
+      background-size: 100% 100%;
+    }
+  }
+}
