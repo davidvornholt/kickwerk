@@ -1,0 +1,109 @@
+/* A light-grey appliance with a dark display, after the Braun hi-fi of the seventies. */
+@layer page, state;
+@layer page {
+  :root {
+    --case: oklch(82.95% 0.017 91.6);
+    --key: oklch(88.87% 0.0142 88.7);
+    --key-low: oklch(73.79% 0.0175 91.6);
+    --ink: oklch(22.21% 0.0059 91.6);
+    --soft: oklch(42.49% 0.0154 86.9);
+    --rule: oklch(69.56% 0.0191 92.8);
+    --glass: oklch(19.45% 0.0059 106.9);
+    --glass-text: oklch(92.78% 0.0207 91.6);
+    --glass-dim: oklch(63.37% 0.0212 90.6);
+    --glass-line: oklch(29.72% 0.0109 91.7);
+    --wave: 262px;
+    --kick: oklch(92.78% 0.0207 91.6);
+    --hats: oklch(70.25% 0.0264 91.7);
+    --perc: oklch(81.43% 0.0284 90.9);
+    --brk: oklch(73.95% 0.0461 85.2);
+    --rumble: oklch(49.11% 0.1404 37.8);
+    --bass: oklch(63.42% 0.1967 37);
+    --seq: oklch(73.1% 0.126 112.7);
+    --hook: oklch(81.61% 0.1298 102.5);
+    --stab: oklch(64.75% 0.1095 125.1);
+    --pad: oklch(52.8% 0.073 135.9);
+    --fx: oklch(56.58% 0.0186 91.7);
+    --melody: oklch(73.1% 0.126 112.7);
+    --signal: oklch(63.42% 0.1967 37);
+  }
+  * {
+    box-sizing: border-box;
+    border-radius: 0;
+  }
+  html,
+  body {
+    margin: 0;
+    block-size: 100%;
+  }
+  body {
+    /* A narrower window scrolls, because the panel can't be arranged otherwise. */
+    min-inline-size: 1480px;
+    display: flex;
+    flex-direction: column;
+    background: var(--case);
+    color: var(--ink);
+    font:
+      14px / 1.3 "TeX Gyre Heros",
+      "Helvetica Neue",
+      "Nimbus Sans",
+      "Liberation Sans",
+      Arial,
+      sans-serif;
+    font-feature-settings: "tnum";
+    user-select: none;
+  }
+  button,
+  select {
+    font: inherit;
+    color: var(--ink);
+    background: var(--key);
+    border: 0;
+    border-block-end: 3px solid var(--key-low);
+    padding: 6px 12px;
+    text-align: start;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  button:active,
+  button.down {
+    background: var(--signal);
+    border-color: oklch(49.49% 0.158 37.6);
+    color: oklch(100% 0 0);
+  }
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+  button kbd {
+    font: inherit;
+    color: var(--soft);
+  }
+  button:active kbd,
+  button.down kbd {
+    color: inherit;
+  }
+  button.lit {
+    background: var(--ink);
+    border-color: oklch(0% 0 0);
+    color: var(--key);
+  }
+  button.lit kbd {
+    color: var(--key-low);
+  }
+  button.ask {
+    box-shadow: inset 0 4px 0 var(--signal);
+  }
+  button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
+@layer state {
+  [hidden] {
+    display: none;
+  }
+}

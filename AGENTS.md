@@ -28,4 +28,18 @@ In the user's own repositories, write READMEs and repository descriptions in the
 
 Don't hard-wrap Markdown prose.
 
+## Architecture
+
+- App code lives in `apps/*`. Code for one domain belongs in `src/features/<domain>`, and code that several features need in `src/shared`. Code used by one app stays in that app unless it has an intentional shared contract.
+- Shared code lives in `packages/*`.
+- Package names use the project alias `@<actual-project-name>/<package-name>`. Canonical packages use `@davidvornholt` and change in the standards repository.
+
+## Workspace scripts
+
+Operational scripts belong in the owning workspace's `package.json`. The root has only the quality gates and a few filtered Turbo aliases that are actually useful. Project-specific recipes go in `local.just`.
+
+## Effect standards
+
+Use Effect extensively wherever it makes sense, because it helps agents write more robust code. In an Effect v4 workspace, follow the agent guide shipped at `node_modules/effect/AGENTS.md`, because v4's API differs from the v3 most models learned.
+
 ## Project-specific rules

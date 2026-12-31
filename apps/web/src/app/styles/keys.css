@@ -1,0 +1,111 @@
+/* The Yamaha's keys and the status line */
+@layer page {
+  footer {
+    flex: none;
+    border-block-start: 1px solid var(--rule);
+  }
+  #keys {
+    position: relative;
+    block-size: 112px;
+    touch-action: none;
+    background: var(--key-low);
+  }
+  /* The names of the black keys stand above them, those of the white keys on them. */
+  .w,
+  .k {
+    position: absolute;
+    inset-block-start: 24px;
+    display: flex;
+    justify-content: center;
+  }
+  .w {
+    inset-block-end: 0;
+    align-items: flex-end;
+    padding-block-end: 5px;
+    background: oklch(95.5% 0.0124 91.5);
+    border-inline-end: 1px solid var(--rule);
+    font-size: 11px;
+    color: var(--soft);
+  }
+  .k {
+    block-size: 46px;
+    z-index: 1;
+    background: var(--ink);
+    color: var(--key);
+  }
+  .w.fit::after,
+  .k.fit::after {
+    content: "";
+    position: absolute;
+    inset-block-end: 22px;
+    inline-size: 6px;
+    block-size: 6px;
+    background: var(--signal);
+  }
+  .k.fit::after {
+    inset-block-end: 4px;
+  }
+  .w.ctl {
+    background: var(--key);
+    color: var(--ink);
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1;
+    text-align: center;
+  }
+  .w.group {
+    border-inline-start: 3px solid var(--ink);
+  }
+  .w small {
+    position: absolute;
+    inset-block-start: 5px;
+    inset-inline-start: 5px;
+    font-size: 10px;
+    font-weight: 400;
+  }
+  .k.ctl {
+    background: oklch(39.82% 0.0137 89.8);
+  }
+  .k.ctl span {
+    position: absolute;
+    inset-block-end: 100%;
+    padding-block-end: 6px;
+    color: var(--ink);
+    font-size: 12px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .k.number span {
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .w.down,
+  .k.down {
+    background: var(--signal);
+    color: oklch(100% 0 0);
+  }
+  .foot {
+    display: flex;
+    align-items: center;
+    font-size: 12px;
+    padding: 5px 20px;
+  }
+  .foot span {
+    padding-inline-end: 16px;
+    margin-inline-end: 16px;
+    border-inline-end: 1px solid var(--rule);
+  }
+  .foot #dropouts {
+    flex: 1;
+    border: 0;
+  }
+  .foot button {
+    margin-inline-start: 8px;
+  }
+  #midi {
+    color: var(--soft);
+  }
+  #midi.ok {
+    color: var(--ink);
+  }
+}
