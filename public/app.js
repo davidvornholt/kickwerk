@@ -99,8 +99,7 @@ const start = async (track = view.track) => {
   navigator.wakeLock?.request('screen').catch(() => {});
 };
 
-const stop = () => {
-  engine.stop();
+const ended = () => {
   view.playing = false;
   view.count = null;
   queue.length = 0;
@@ -218,13 +217,23 @@ const buildList = () => {
     return { set, i, bpm, cells: [t.name, set ? t.artist : t.mood, signed(bpm), '', t.key, length(time)] };
   };
   rows = [...recordings.map(entry(true)), ...TRACKS.map(entry(false))];
-  $('list').replaceChildren(...rows.map((r, n) => {
+  const head = document.createElement('tr'); // the own tracks have a style where the others have an artist
+  head.innerHTML = $('list').previousElementSibling.rows[0].innerHTML.replace('Von', 'Stil');
+  $('list').replaceChildren(...rows.flatMap((r, n) => {
     const tr = document.createElement('tr');
-    if (n && r.i === 0) tr.className = 'gap';
     for (const text of [n + 1, ...r.cells]) tr.insertCell().textContent = text;
     tr.addEventListener('click', () => choose(r));
+    const about = tr.cells[2];
+    about.addEventListener('pointerenter', () => {
+      if (about.scrollWidth <= about.clientWidth) return;
+      const { left, top, height } = about.getBoundingClientRect();
+      Object.assign($('tip').style, { left: `${left}px`, top: `${top}px`, height: `${height}px` });
+      $('tip').textContent = about.textContent;
+      $('tip').hidden = false;
+    });
+    about.addEventListener('pointerleave', () => { $('tip').hidden = true; });
     r.el = tr;
-    return tr;
+    return n && r.i === 0 ? [head, tr] : [tr];
   }));
 };
 const chosen = () => rows.findIndex((r) => (r.set ? view.deck === r.i : view.deck === null && view.track === r.i));
@@ -272,7 +281,7 @@ const toggleAuto = () => { engine.st.auto = !engine.st.auto; };
 const toggleChain = () => { engine.st.chain = !engine.st.chain; };
 keymap.set('a', toggleAuto);
 keymap.set('i', toggleChain);
-keymap.set('escape', () => engine.cancel());
+keymap.set('escape', () => { asked = 0; engine.cancel(); });
 keymap.set('arrowleft', () => jump(-4));
 keymap.set('arrowright', () => jump(4));
 
@@ -318,9 +327,25 @@ const pads = Object.fromEntries(Object.entries(PADS).flatMap(([row, list]) => Ob
   return [id, b];
 })));
 
+// Stopping lets the track end by itself. In the countdown it takes a second word, "Sofort".
+let asked = 0;
+const hurry = () => {
+  if (!asked) return engine.hurry();
+  asked = 0;
+  engine.stop();
+  ended();
+  // Otherwise the countdown would start the music again at once.
+  if (!rehearsal) $('arm').checked = false;
+  rehearsal = false;
+  arm($('arm').checked ? nextMidnight() : null);
+};
 const toggle = async () => {
   await boot();
-  if (engine.st.playing) return stop();
+  if (engine.st.playing) {
+    if (!engine.st.phase) return engine.finish();
+    asked = asked ? 0 : performance.now();
+    return;
+  }
   if (view.deck !== null) engine.st.resume = view.deck;
   pendingBar = Math.floor(view.at);
   await start(view.deck === null ? view.track : 'set');
@@ -330,8 +355,8 @@ $('back').addEventListener('click', () => jump(-4));
 $('fwd').addEventListener('click', () => jump(4));
 $('auto').addEventListener('click', async () => { await boot(); toggleAuto(); });
 $('chain').addEventListener('click', async () => { await boot(); toggleChain(); });
-$('now').addEventListener('click', () => engine.hurry());
-$('cancel').addEventListener('click', () => engine.cancel());
+$('now').addEventListener('click', hurry);
+$('cancel').addEventListener('click', () => { asked = 0; engine.cancel(); });
 $('skip').addEventListener('click', async () => { await boot(); chooseNext(); });
 
 // The overview jumps to where it is clicked.
@@ -370,7 +395,7 @@ addEventListener('keydown', async (e) => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'SELECT' || $('settings').open) return;
   if (e.key === ' ') { e.preventDefault(); if (e.target.tagName === 'BUTTON') e.target.blur(); return toggle(); }
   if (e.key === 'b') return show();
-  if (e.key === 'Enter' && engine?.pending) { e.preventDefault(); return engine.hurry(); }
+  if (e.key === 'Enter' && (engine?.pending || asked)) { e.preventDefault(); return hurry(); }
   const fn = keymap.get(e.key.toLowerCase());
   if (!fn) return;
   await boot();
@@ -586,11 +611,14 @@ const showPlan = (st, T) => {
     set(el, 'done', mix ? k < mix.n : false);
   });
   set($('steps'), 'on', Boolean(mix));
-  for (const id of ['cancel', 'now']) $(id).disabled = !engine?.pending;
+  for (const id of ['cancel', 'now']) $(id).disabled = !engine?.pending && !asked;
   // What comes next, chosen or by itself
   const at = Math.floor(view.at) + 1;
   const row = rows.find((r) => (r.set ? r.i === (st?.queueDeck ?? mix?.deck) : r.i === (st?.queueTrack ?? mix?.track)));
   const say = (label, name, artist, when) => { put('next-label', label); put('next-name', name); put('next-artist', artist); put('next-when', when); };
+  const end = engine?.ending ?? null;
+  if (asked) return say('Countdown abbrechen?', 'Stopp', '', 'Sofort beendet alles');
+  if (end !== null) return say('Gewählt', 'Schluss', '', end > 8 ? 'beginnt an der nächsten Phrase' : `in ${end} ${end === 1 ? 'Takt' : 'Takten'}`);
   if (row) {
     const t = row.set ? recordings[row.i] : TRACKS[row.i];
     const left = mix ? 8 - mix.n : null;
@@ -629,6 +657,7 @@ const frame = () => {
       }
     }
     if (e.kind === 'kick') view.kick = now;
+    if (e.kind === 'end') { ended(); view.at = 0; break; }
     if (e.kind === 'count') view.count = e.value;
     if (e.kind === 'midnight') { view.count = null; view.party = now; }
   }
@@ -643,6 +672,8 @@ const frame = () => {
     row?.el.scrollIntoView({ block: 'nearest' });
   }
   const st = engine?.st;
+  if (asked && (!st.phase || now - asked > 6000)) asked = 0;
+  set($('play'), 'ask', asked || (engine?.ending ?? null) !== null);
   put('play', view.playing ? 'Stopp' : 'Start');
   put('now-track', T.name);
   put('now-artist', view.deck === null ? '' : T.artist);

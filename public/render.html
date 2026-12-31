@@ -46,6 +46,7 @@ try {
     if (q.get('section')) e.section(q.get('section'));
     if (q.has('to')) at(Number(q.get('when') ?? 6.25), () => { q.get('to')[0] === 't' ? e.track(Number(q.get('to').slice(1))) : (e.st.queueDeck = Number(q.get('to'))); });
   } else if (!q.has('stopped')) e.start(0.05);
+  if (q.has('finish')) at(Number(q.get('finish')), () => e.finish());
   if (q.has('stop')) at(Number(q.get('stop')), () => e.stop());
   if (q.has('live')) {
     e.liveVolume(0.4);

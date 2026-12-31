@@ -20,7 +20,7 @@
   </div>
   <div class="scope"><div id="lanes"></div><canvas id="wave"></canvas><canvas id="spectrum"></canvas></div>
   <div class="map">
-    <div class="side"><span>Übersicht</span><span>Teile</span></div>
+    <div class="side"><span class="stems"><i>Schlagzeug</i><i>Bass</i><i>Melodie</i></span><span>Teile</span></div>
     <div><canvas id="overview" title="Springt sofort an diese Stelle."></canvas><div id="parts"></div></div>
     <div class="next"><small id="next-label"></small><div><strong id="next-name"></strong> <span id="next-artist"></span></div><span id="next-when"></span></div>
   </div>
@@ -37,11 +37,12 @@
 <main>
   <section class="library">
     <table><thead><tr><th>Nr.</th><th>Track</th><th>Von</th><th>Tempo</th><th title="So weit verschiebt sich das Tempo, wenn du jetzt dorthin wechselst.">Sprung</th><th>Tonart</th><th>Dauer</th></tr></thead><tbody id="list"></tbody></table>
+    <div id="tip" hidden></div>
   </section>
   <section class="mixer" id="mixer"></section>
   <section class="right">
     <div class="transport">
-      <button id="play">Start</button>
+      <button id="play" title="Leertaste. Stopp spielt acht Takte zu Ende. Noch einmal klicken nimmt es zurück, „Sofort“ beendet es zum nächsten Takt.">Start</button>
       <button id="back" title="Pfeiltaste links">−4 Takte</button>
       <button id="fwd" title="Pfeiltaste rechts">+4 Takte</button>
       <button id="auto" title="Die Teile eines Tracks folgen aufeinander. Ausgeschaltet wiederholt sich der Teil.">Song<kbd>A</kbd></button>

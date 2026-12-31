@@ -135,23 +135,31 @@ export const drawOverview = (canvas, track, bar, peaks, hover) => {
   const { total, parts } = partsOf(track);
   const ph = h;
   if (peaks) {
+    // One block per bar and stem: a high block is loud, a missing one is silent.
     let pic = pictures.get(peaks);
     if (!pic || pic.width !== w || pic.height !== ph) {
       pic = new OffscreenCanvas(w, ph);
       const o = pic.getContext('2d');
-      const step = 2 * dpr;
-      for (let x = 0; x < w; x += step) {
-        const a = Math.floor(seconds(track, (x / w) * total) * RATE);
-        const z = Math.max(a + 1, Math.floor(seconds(track, ((x + step) / w) * total) * RATE));
-        lanesOf(track).forEach(({ at, color: tint, channel }) => {
+      const lanes = lanesOf(track);
+      const groups = ['drums', 'bass', 'melody'];
+      const size = ph / groups.length;
+      groups.forEach((channel, g) => {
+        const own = lanes.filter((l) => l.channel === channel);
+        const loud = Array.from({ length: total }, (_, b) => {
+          const a = Math.floor(seconds(track, b) * RATE);
+          const z = b + 1 < total ? Math.floor(seconds(track, b + 1) * RATE) : Math.floor(peaks.length / bytes(track));
           let sum = 0;
-          for (let i = a; i < z; i++) sum += (peaks[i * bytes(track) + at] ?? 0) ** 2;
-          const y = Math.min(1, (Math.sqrt(sum / (z - a)) / 255) * 1.7) * ph;
-          o.fillStyle = color[tint];
-          o.globalAlpha = channel === 'drums' ? 0.35 : 0.75;
-          o.fillRect(x, ph - y, step - dpr / 2, y);
+          for (const { at } of own) for (let i = a; i < z; i++) sum += (peaks[i * bytes(track) + at] ?? 0) ** 2;
+          return Math.sqrt(sum / Math.max(1, z - a));
         });
-      }
+        const most = Math.max(...loud, 1);
+        o.fillStyle = color[{ drums: 'kick', bass: 'bass', melody: 'melody' }[channel]];
+        loud.forEach((x, b) => {
+          const y = x / most < 0.06 ? 0 : Math.max(2 * dpr, Math.round((x / most) * (size - 3 * dpr)));
+          const x0 = Math.round((b / total) * w);
+          o.fillRect(x0, Math.round((g + 1) * size) - y - dpr, Math.round(((b + 1) / total) * w) - x0 - dpr, y);
+        });
+      });
       pictures.set(peaks, pic);
     }
     c.drawImage(pic, 0, 0);

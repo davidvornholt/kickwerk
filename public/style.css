@@ -30,8 +30,12 @@ header small, .next span, .side, #lanes { font-size: 11px; color: var(--glass-di
 #lanes button:hover { background: #37352d; }
 #lanes .off b { color: var(--glass-dim); text-decoration: line-through; }
 .side { padding-left: 20px; border-right: 1px solid var(--glass-line); display: flex; flex-direction: column; justify-content: space-around; }
-.map { border-top: 1px solid var(--glass-line); height: 72px; }
-#overview { display: block; width: 100%; height: 36px; cursor: pointer; touch-action: none; }
+.map { border-top: 1px solid var(--glass-line); height: 86px; }
+.map .side { justify-content: space-between; }
+.map .side > span:last-child { height: 36px; line-height: 36px; }
+.stems { display: grid; height: 48px; grid-template-rows: repeat(3, 16px); align-items: center; }
+.stems i { font-style: normal; font-size: 10px; line-height: 1; }
+#overview { display: block; width: 100%; height: 48px; margin-bottom: 2px; cursor: pointer; touch-action: none; }
 #parts { position: relative; height: 36px; }
 #parts button { position: absolute; top: 0; height: 35px; padding: 0 9px; border: 0; border-right: 2px solid var(--glass); background: #24231e; color: var(--glass-text); display: flex; gap: 8px; align-items: center; overflow: hidden; white-space: nowrap; }
 #parts b { flex: none; }
@@ -66,7 +70,7 @@ td:nth-child(3) { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
 :is(td, th):last-child { padding-right: 16px; }
 tbody tr { cursor: pointer; }
 tbody tr:hover { background: #d6d2c7; }
-tr.gap td { border-top: 1px solid var(--rule); }
+#tip { position: fixed; z-index: 2; padding: 3px 8px 3px 6px; background: var(--glass); color: var(--glass-text); font-size: 13px; white-space: nowrap; pointer-events: none; }
 tbody tr.on { background: var(--ink); color: var(--key); }
 tr.on td { color: inherit; }
 tr.next td:first-child { background: var(--signal); color: #fff; }

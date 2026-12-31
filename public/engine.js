@@ -520,6 +520,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     deck: null, queueDeck: null, queuePart: null, resume: 0, seek: null, mix: null, now: false, back: false, chain: false, // a recording that plays instead of the synths
   };
   const user = { filter: 0, space: 0 };
+  let ending = null; // bars played of the ending, or -1 while it waits for its phrase
   let rand = dsp.rng(2027);
 
   let drumTrack = null; // whose drums sound during a transition
@@ -921,6 +922,38 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     st.deck = null;
   };
 
+  // The ending: at a phrase the last eight bars begin, they thin out, and a struck chord rings on alone.
+  const thin = (t, bars, length) => {
+    autoHP.frequency.setValueAtTime(20, t);
+    autoHP.frequency.exponentialRampToValueAtTime(260, t + bars * length);
+    riser(t + (bars - 2) * length, 2 * length, 0.12);
+  };
+  const lastHit = (t) => {
+    const { root, scale } = st.deck ? set.tracks[st.deck.i] : TRACKS[st.track];
+    if (st.deck) leaveDeck(t, 0.02);
+    ending = null;
+    st.queueSection = null;
+    st.playing = false;
+    st.section = 'groove';
+    waiting.clear();
+    autoHP.frequency.cancelScheduledValues(t);
+    autoHP.frequency.setTargetAtTime(10, t, 0.003);
+    rumbleGain.gain.setTargetAtTime(0, t, 0.03);
+    play(kit.impact, t, 0.5, pads, { rev: 0.5 });
+    play(kit.crash, t, 0.3, pads, { rev: 0.5 });
+    const third = scale.includes(3) ? 3 : 4;
+    [0, 7, 12, 12 + third, 19].forEach((n, i) => tone('air', 36 + (root % 12) + n, t, pads, { dur: 2.6, vel: 0.8 - i * 0.08, open: 0.5 }));
+    onHit(t, 'end');
+  };
+  const dropEnding = (t) => {
+    if (ending > 0 || (ending === 0 && !st.deck)) {
+      autoHP.frequency.cancelScheduledValues(t);
+      autoHP.frequency.setTargetAtTime(10, t, 0.02);
+    }
+    if (ending > 0 && st.deck) st.deck.led = true; // its stems come back at the next bar
+    ending = null;
+  };
+
   const deckBar = (t) => {
     const { deck, mix } = st;
     const count = set.barCount(deck.i);
@@ -939,6 +972,13 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       // The track must not run out during its last bars, so it steps back before they begin.
       if (!mix.n && bar + mix.over > count) bar = jump(Math.max(0, bar - 4 * Math.ceil((bar + mix.over - count) / 4)));
       else if (bar >= count) bar = jump(Math.max(0, count - MIX));
+    } else if (ending !== null && (ending >= 0 || phrase(bar) || bar >= count)) {
+      ending += 1;
+      if (!ending && bar + MIX > count) bar = jump(Math.max(0, bar - 4 * Math.ceil((bar + MIX - count) / 4)));
+      if (ending >= MIX) return lastHit(t);
+      const length = set.barLength(deck.i, bar);
+      if (ending === 2) set.fadeOut('melody', t, length * 5.9, delayIn);
+      if (ending === 4) thin(t, 4, length);
     } else if (st.queueSection && (st.now || deck.led || phrase(bar))) {
       const to = st.queueSection;
       const b = st.queuePart ?? set.find(deck.i, to, deck.bar);
@@ -976,7 +1016,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       if (st.queueSection === 'drop') for (const id of ['drums', 'bass']) set.fadeOut(id, t + length * 0.875, 0.02);
     }
     // Near its end a track hands over to the next, unless the recording runs straight on.
-    if (st.auto && st.chain && !mix && !st.queueSection && bar === Math.max(0, count - MIX)) {
+    if (st.auto && st.chain && !mix && !st.queueSection && ending === null && bar === Math.max(0, count - MIX)) {
       const next = deck.i + 1;
       if (next >= set.tracks.length) startMix({ track: 0 }, t);
       else if (!set.tracks[next].follows && set.ready(next)) startMix({ deck: next }, t);
@@ -1056,6 +1096,10 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
         else if (st.deck) deckBar(t);
         return;
       }
+      if (ending !== null && st.now) {
+        st.now = false;
+        return lastHit(t);
+      }
       if (st.deck && st.queueTrack === null) return deckBar(t);
     } else endMix(t);
     st.now &&= st.queueSection !== null;
@@ -1077,6 +1121,23 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       return;
     }
     const done = bar >= st.bars;
+    if (ending !== null) {
+      if (ending < 0 && (bar % 4 === 0 || done)) {
+        ending = 0;
+        if (st.section !== 'outro' || done) {
+          st.journey = JOURNEY.length - 1;
+          enter('outro', t);
+        } else ending = bar;
+        if (ending === 4) thin(t, 4, 240 / st.bpm);
+        return;
+      }
+      if (ending >= 0) {
+        ending += 1;
+        if (ending >= MIX) return lastHit(t);
+        if (ending === 4) thin(t, 4, 240 / st.bpm);
+        return;
+      }
+    }
     if (st.queueTrack !== null) {
       setTrack(st.queueTrack, t);
       st.queueTrack = null;
@@ -1114,7 +1175,10 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
   const tick = (until) => {
     while (st.playing && st.next < until) {
       const m = st.midnight;
-      if (m !== null && !st.phase && st.next >= m - 92) st.phase = 'wait';
+      if (m !== null && !st.phase && st.next >= m - 92) {
+        st.phase = 'wait';
+        dropEnding(st.next);
+      }
       if (st.phase === 'wait' && st.next >= m - 32 - 1e-6) {
         st.phase = 'count';
         // When armed late, join the next eighth of a second. Never replay elapsed hits.
@@ -1143,6 +1207,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
         midnightHit(m);
       } else if (!st.phase && st.step % 16 === 0 && st.step > 0) barLine(st.next);
       else if (st.phase === 'wait' && st.step % 16 === 0) barLine(st.next);
+      if (!st.playing) return;
       if (st.seek !== null) st.phase || st.mix ? (st.seek = null) : seek(st.next);
       if (st.deck) {
         const { i, bar } = st.deck;
@@ -1201,7 +1266,22 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
       pre.gain.cancelScheduledValues(0);
       enter(st.section, t);
     },
+    // Asks for the ending. Not during the countdown, which nothing may take away.
+    finish() {
+      if (ending !== null) return dropEnding(ctx.currentTime);
+      if (st.phase) return;
+      st.queueSection = null;
+      st.queueTrack = null;
+      st.queueDeck = null;
+      st.now = false;
+      ending = -1;
+    },
+    // Bars left of the ending, more than eight while it waits, or nothing.
+    get ending() {
+      return ending === null ? null : MIX - ending;
+    },
     stop() {
+      ending = null;
       endMix(ctx.currentTime);
       st.now = false;
       st.back = false;
@@ -1238,6 +1318,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     // Asking for the same track or part again takes the request back.
     async deck(i) {
       if ([st.deck?.i, st.queueDeck, st.mix?.deck].includes(i)) return this.cancel(); // the playing track stays
+      dropEnding(ctx.currentTime);
       st.back = false;
       st.now = false;
       st.queueTrack = null;
@@ -1247,11 +1328,13 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     // `part` picks one of several: its first bar in a recording, its place in JOURNEY otherwise.
     section(name, part = null) {
       const again = st.queueSection === name && st.queuePart === part;
+      dropEnding(ctx.currentTime);
       st.queueSection = again ? null : name;
       st.queuePart = again ? null : part;
     },
     // Drops what was asked for. A transition can be taken back while the old track still plays.
     cancel() {
+      dropEnding(ctx.currentTime);
       st.queueSection = null;
       st.queueTrack = null;
       st.queueDeck = null;
@@ -1264,7 +1347,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     },
     // What cancel() would take back: a track, a part, or nothing.
     get pending() {
-      return st.queueDeck !== null || st.queueTrack !== null || st.queueSection !== null || (st.mix !== null && st.section !== 'mix' && !st.back);
+      return ending !== null || st.queueDeck !== null || st.queueTrack !== null || st.queueSection !== null || (st.mix !== null && st.section !== 'mix' && !st.back);
     },
     // Jumps by whole bars at the next sixteenth.
     seek(bars) {
@@ -1278,6 +1361,7 @@ export const createEngine = (ctx, { onStep: reportStep = () => {}, onHit = () =>
     },
     track(i) {
       if ((!st.deck && st.track === i && st.section !== 'mix') || st.queueTrack === i || st.mix?.track === i) return this.cancel();
+      dropEnding(ctx.currentTime);
       st.back = false;
       st.now = false;
       st.queueDeck = null;
