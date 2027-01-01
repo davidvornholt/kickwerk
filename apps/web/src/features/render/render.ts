@@ -1,5 +1,7 @@
 // Renders a stretch of music offline, so that its sound can be measured.
-// The address says what: `track=0`, or `deck=0&n=2` for the first two
+// With the server started as `PORT=4799 RENDER_DIR=/tmp/out bun
+// apps/web/src/app/server.ts`, `/render.html?id=test&track=0&dur=60` writes raw
+// stereo 32-bit float samples to /tmp/out/test-pcm. The address says what: `track=0`, or `deck=0&n=2` for the first two
 // recordings, `section=drop`, `dur=60`, and what happens on the way, such as
 // `hit=1:clap,4.2:roll&space=2:0.75,5:0&finish=20`.
 import type { EffectName, StepReport } from '../../shared/engine/core';
