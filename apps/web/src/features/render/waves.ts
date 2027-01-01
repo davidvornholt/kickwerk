@@ -1,5 +1,7 @@
 // Writes the levels of a track's layers for the waveform display instead of
-// its sound.
+// its sound: `/render.html?id=test&track=0&waves=1`, with the server started as
+// for render.ts. After a change to the track, the <name>-peaks it writes
+// belongs in apps/web/public/waves/<name>.peaks, which stays out of Git.
 import { createEngine } from '../../shared/engine/engine';
 import { postResult } from '../../shared/library';
 import { BAR, partsOf, waveFile } from '../../shared/music/journey';
