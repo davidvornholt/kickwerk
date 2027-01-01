@@ -1,10 +1,10 @@
 // The whole track at a glance, with the playhead
 import {
   CHANNELS,
-  type Playable,
   partsOf,
-  type Stretch,
+  type Playable,
   secondsAt,
+  type Stretch,
 } from '../../shared/music/journey';
 import type { Channel, Part } from '../../shared/music/types';
 import {

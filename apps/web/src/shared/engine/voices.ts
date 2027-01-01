@@ -2,7 +2,7 @@ import type { DrumName, SynthName } from '../music/types';
 import type { Core } from './core';
 import { filter, gain, panned } from './nodes';
 import { curve } from './synthesis';
-import { SYNTHS, type Synth } from './synths';
+import { type Synth, SYNTHS } from './synths';
 
 export const hertz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 

@@ -16,7 +16,6 @@ export type Sound = {
 
 declare global {
   // For looking into a running session from the browser's console
-  // biome-ignore lint/nursery/useVarsOnTop: only var declares a global.
   var kickwerk: (Sound & { view: typeof view; bootMs: number }) | undefined;
 }
 

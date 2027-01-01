@@ -5,10 +5,10 @@ import { enter, setCountTempo, setTrack } from './arrangement';
 import type { Core, Destination, Mix } from './core';
 import { deckBar, wantedPart } from './deck-bar';
 import { after, enterDeck, leaveDeck, stock } from './decks';
-import { ENDING_BARS, lastHit, THINS_AT, thin } from './ending';
+import { ENDING_BARS, lastHit, thin, THINS_AT } from './ending';
 import { fall, riser } from './noises';
 import { isReady, playBar, preload } from './recordings';
-import { endMix, MIX_BARS, mixBar, SWAP, startMix } from './transition';
+import { endMix, MIX_BARS, mixBar, startMix, SWAP } from './transition';
 import { play } from './voices';
 
 const PHRASE = 4;

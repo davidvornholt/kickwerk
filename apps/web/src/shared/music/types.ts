@@ -181,8 +181,7 @@ export type Pad = Chords & {
 
 type Changes<Value> = {
   readonly [Key in keyof Value]?: NonNullable<Value[Key]> extends
-    | ReadonlyArray<unknown>
-    | string
+    ReadonlyArray<unknown> | string
     ? Value[Key]
     : Changes<Value[Key]>;
 };

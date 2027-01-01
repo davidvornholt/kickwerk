@@ -7,8 +7,8 @@ import {
   isPart,
   isRecording,
   PARTS,
-  type Playable,
   partsOf,
+  type Playable,
 } from '../../shared/music/journey';
 import { TRACKS } from '../../shared/music/tracks';
 import { isBigScreen } from './big-screen';

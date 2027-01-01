@@ -53,7 +53,7 @@ const SCENES: ReadonlyArray<Scene> = [
     name: 'the next recording after a transition was taken back',
     first: 0,
     play: async ({ engine, run }) => {
-      engine.chooseRecording(3);
+      void engine.chooseRecording(3);
       const isMixing = await run(4, () => engine.st.mix !== null);
       engine.cancel();
       await run(4);
@@ -64,9 +64,9 @@ const SCENES: ReadonlyArray<Scene> = [
     name: 'a recording chosen while the tempo changes',
     first: 0,
     play: async ({ engine, run }) => {
-      engine.chooseRecording(4);
+      void engine.chooseRecording(4);
       const isMixing = await run(40, () => engine.st.section === 'mix');
-      engine.chooseRecording(2);
+      void engine.chooseRecording(2);
       const isThere = await run(40, () => engine.st.deck?.i === 2);
       return isMixing && isThere;
     },

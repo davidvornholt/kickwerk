@@ -2,12 +2,12 @@ import {
   type AccessibilityViolation,
   scanWcag22AaViolations,
 } from '@davidvornholt/browser-testing/axe';
-import type * as playwright from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 
 // Opens the app as a fresh checkout has it, without the private recordings, and
 // with a Yamaha that the test plays.
-const open = async (page: playwright.Page) => {
+const open = async (page: Page) => {
   await page.route('**/set/index.json', (route) =>
     route.fulfill({ status: 404 }),
   );
@@ -35,7 +35,7 @@ const open = async (page: playwright.Page) => {
   await expect(page.getByText('Digital Keyboard verbunden')).toBeVisible();
 };
 
-const sendMidi = (page: playwright.Page, ...data: ReadonlyArray<number>) =>
+const sendMidi = (page: Page, ...data: ReadonlyArray<number>) =>
   page.evaluate((bytes) => {
     const { yamaha } = globalThis as unknown as {
       yamaha: { onmidimessage: (event: { data: Array<number> }) => void };
@@ -43,9 +43,9 @@ const sendMidi = (page: playwright.Page, ...data: ReadonlyArray<number>) =>
     yamaha.onmidimessage({ data: [...bytes] });
   }, data);
 
-const play = (page: playwright.Page) => page.locator('#play');
-const bar = (page: playwright.Page) => page.locator('#pos');
-const next = (page: playwright.Page) => page.locator('.map .next');
+const play = (page: Page) => page.locator('#play');
+const bar = (page: Page) => page.locator('#pos');
+const next = (page: Page) => page.locator('.map .next');
 
 // Eleven lanes share the height of the waveforms, so on a laptop's screen their
 // names, which silence them, can't be 24 px high.

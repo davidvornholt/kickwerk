@@ -3,8 +3,8 @@ import { TRACKS } from '../music/tracks';
 import type { Channel, Layer, Part, Recording } from '../music/types';
 import { enter, setSpace, setTrack } from './arrangement';
 import {
-  type Core,
   clearQueue,
+  type Core,
   createCore,
   type EffectName,
   type Listeners,
