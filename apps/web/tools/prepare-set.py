@@ -2,6 +2,8 @@
 
 Usage: prepare-set.py PLAN.json STEMS_DIR BARS.npy OUT_DIR
 
+The app plays what is in apps/web/public/set, which stays out of Git.
+
 STEMS_DIR holds {drums,bass,other,vocals}.wav for the whole recording, such as Demucs writes them.
 BARS.npy lists the start of every 4/4 bar in seconds; Beat This! (CPJKU) finds downbeats reliably.
 PLAN.json: {"tracks": [{"file", "name", "artist", "color", "key", "root", "scale", "lead", "gain",

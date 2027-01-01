@@ -123,9 +123,7 @@ const showClock = () => {
   const left = Math.max(0, Math.ceil((target - Date.now()) / 1000));
   const hours = Math.floor(left / 3600);
   put('clock', `${hours}:${two(Math.floor(left / 60) % 60)}:${two(left % 60)}`);
-  const real = inputOf('arm').checked
-    ? 'Bis Mitternacht'
-    : 'Mitternacht, Countdown aus';
+  const real = inputOf('arm').checked ? 'Bis Mitternacht' : 'Countdown aus';
   put('clock-label', midnight.isRehearsal ? 'Probe' : real);
 };
 
