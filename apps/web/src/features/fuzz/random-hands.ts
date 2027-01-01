@@ -37,7 +37,7 @@ const pick = <Item>(items: ReadonlyArray<Item>, random: Random) =>
 
 const chooseAnything = (engine: Engine, random: Random) => {
   if (random() < 0.6) {
-    engine.chooseRecording(Math.floor(random() * MADE_UP.length));
+    void engine.chooseRecording(Math.floor(random() * MADE_UP.length));
   } else {
     engine.chooseTrack(Math.floor(random() * TRACKS.length));
   }
@@ -92,7 +92,7 @@ const HANDS: ReadonlyArray<Hand> = [
     move: (engine) => {
       const { queueDeck, queueTrack } = engine.st;
       if (queueDeck !== null) {
-        engine.chooseRecording(queueDeck);
+        void engine.chooseRecording(queueDeck);
       } else if (queueTrack !== null) {
         engine.chooseTrack(queueTrack);
       }

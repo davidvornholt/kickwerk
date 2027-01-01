@@ -3,8 +3,8 @@ import {
   BAR,
   isRecording,
   NEW_YEAR,
-  type Playable,
   partsOf,
+  type Playable,
 } from '../../shared/music/journey';
 import { TRACKS } from '../../shared/music/tracks';
 import { element, make, write } from './dom';

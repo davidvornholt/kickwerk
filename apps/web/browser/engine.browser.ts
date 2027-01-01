@@ -1,4 +1,4 @@
-import type * as playwright from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import type { EngineTests } from '../src/app/fuzz';
 
@@ -16,7 +16,7 @@ const SECTIONS = [
   'wait',
 ];
 
-const openTests = async (page: playwright.Page) => {
+const openTests = async (page: Page) => {
   await page.goto('/fuzz.html');
   await page.waitForFunction(() => globalThis.engineTests !== undefined);
 };

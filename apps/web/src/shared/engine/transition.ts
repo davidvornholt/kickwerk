@@ -12,7 +12,7 @@ import {
   setSpace,
   setTrack,
 } from './arrangement';
-import { type Core, clearQueue, type Destination, type Mix } from './core';
+import { clearQueue, type Core, type Destination, type Mix } from './core';
 import { after, enterDeck, leaveDeck, prune } from './decks';
 import { drums } from './drums';
 import { passStep } from './effects';

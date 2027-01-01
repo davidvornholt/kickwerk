@@ -17,7 +17,7 @@ import {
   setSpace,
 } from './arrangement';
 import { barLine } from './bar-line';
-import { type Core, clearQueue, type Deck } from './core';
+import { clearQueue, type Core, type Deck } from './core';
 import { COUNT_STEPS, countdown, joinCount, midnightHit } from './countdown';
 import { leaveDeck } from './decks';
 import { bridge, drums, type Moment, roll } from './drums';

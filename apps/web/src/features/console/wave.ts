@@ -2,8 +2,8 @@
 import {
   isPart,
   PARTS,
-  type Playable,
   partsOf,
+  type Playable,
   secondsAt,
 } from '../../shared/music/journey';
 import type { Channel, Layer } from '../../shared/music/types';

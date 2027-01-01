@@ -1,6 +1,6 @@
 // The effects, held or tapped
 import type { Engine } from '../../shared/engine/engine';
-import { ACTIONS, PADS, type PadName } from './actions';
+import { ACTIONS, type PadName, PADS } from './actions';
 import { element, make, RELEASES } from './dom';
 import { keyOf, noteName } from './key-map';
 import { withSound } from './sound';
@@ -42,7 +42,7 @@ const showRun = (button: HTMLButtonElement) => {
 };
 
 const makePad = (name: PadName, key: string): Pad => {
-  const { name: label, ...action } = PADS[name] as (typeof ACTIONS)['kick'];
+  const { name: label, ...action } = PADS[name];
   const midi = keyOf(ACTIONS[name]);
   const button = make(
     'button',

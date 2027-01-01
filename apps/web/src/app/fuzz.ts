@@ -7,7 +7,6 @@ export type EngineTests = {
 };
 
 declare global {
-  // biome-ignore lint/nursery/useVarsOnTop: only var declares a global.
   var engineTests: EngineTests | undefined;
 }
 

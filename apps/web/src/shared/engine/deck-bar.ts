@@ -2,10 +2,10 @@ import { barCount, barLength, findPart, partAt } from '../music/journey';
 import type { Recording } from '../music/types';
 import type { Core, Deck, Mix } from './core';
 import { enterDeck } from './decks';
-import { ENDING_BARS, lastHit, THINS_AT, thin } from './ending';
+import { ENDING_BARS, lastHit, thin, THINS_AT } from './ending';
 import { fall, riser } from './noises';
 import { fadeOut, isReady, playBar, preload } from './recordings';
-import { MIX_BARS, SWAP, startMix } from './transition';
+import { MIX_BARS, startMix, SWAP } from './transition';
 import { play } from './voices';
 
 const LOOP = 8;

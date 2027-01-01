@@ -1,6 +1,6 @@
 // What the Yamaha's keys do: three octaves control the app, the two above them
 // play along.
-import { ACTIONS, type Action } from './actions';
+import { type Action, ACTIONS } from './actions';
 import { inputOf } from './dom';
 import { chooseNumber, hasNumber } from './track-list';
 
